@@ -1,0 +1,292 @@
+{
+  "type": "bubble",
+  "size": "mega",
+  "header": {
+    "type": "box",
+    "layout": "vertical",
+    "backgroundColor": "#fedb00",
+    "paddingAll": "16px",
+    "spacing": "sm",
+    "contents": [
+      {
+        "type": "text",
+        "text": "環狀線",
+        "size": "xl",
+        "weight": "bold",
+        "color": "#1A1A1A",
+        "wrap": true
+      },
+      {
+        "type": "text",
+        "text": "往 新北產業園區",
+        "size": "sm",
+        "color": "#5C5C5C",
+        "wrap": true
+      }
+    ]
+  },
+  "body": {
+    "type": "box",
+    "layout": "vertical",
+    "backgroundColor": "#FAFAF7",
+    "paddingAll": "20px",
+    "contents": [
+      {
+        "type": "box",
+        "layout": "horizontal",
+        "spacing": "lg",
+        "contents": [
+          {
+            "type": "text",
+            "text": "02:00",
+            "size": "md",
+            "weight": "regular",
+            "color": "#1A1A1A",
+            "align": "end",
+            "gravity": "center",
+            "flex": 2
+          },
+          {
+            "type": "box",
+            "layout": "vertical",
+            "flex": 0,
+            "contents": [
+              {
+                "type": "filler"
+              },
+              {
+                "type": "box",
+                "layout": "vertical",
+                "contents": [],
+                "width": "12px",
+                "height": "12px",
+                "cornerRadius": "30px",
+                "borderWidth": "2px",
+                "borderColor": "#B7B7B7"
+              },
+              {
+                "type": "filler"
+              }
+            ]
+          },
+          {
+            "type": "text",
+            "text": "板橋",
+            "size": "md",
+            "color": "#1A1A1A",
+            "weight": "regular",
+            "gravity": "center",
+            "flex": 4,
+            "wrap": true
+          }
+        ]
+      },
+      {
+        "type": "box",
+        "layout": "horizontal",
+        "height": "30px",
+        "spacing": "lg",
+        "contents": [
+          {
+            "type": "box",
+            "layout": "baseline",
+            "contents": [
+              {
+                "type": "filler"
+              }
+            ],
+            "flex": 2
+          },
+          {
+            "type": "box",
+            "layout": "horizontal",
+            "width": "12px",
+            "flex": 0,
+            "contents": [
+              {
+                "type": "filler"
+              },
+              {
+                "type": "box",
+                "layout": "vertical",
+                "contents": [],
+                "width": "2px",
+                "backgroundColor": "#d1d1d1"
+              },
+              {
+                "type": "filler"
+              }
+            ]
+          },
+          {
+            "type": "text",
+            "text": " ",
+            "size": "xs",
+            "color": "#5C5C5C",
+            "flex": 4
+          }
+        ]
+      },
+      {
+        "type": "box",
+        "layout": "horizontal",
+        "spacing": "lg",
+        "contents": [
+          {
+            "type": "text",
+            "text": "05:00",
+            "size": "md",
+            "weight": "regular",
+            "color": "#1A1A1A",
+            "align": "end",
+            "gravity": "center",
+            "flex": 2
+          },
+          {
+            "type": "box",
+            "layout": "vertical",
+            "flex": 0,
+            "contents": [
+              {
+                "type": "filler"
+              },
+              {
+                "type": "box",
+                "layout": "vertical",
+                "contents": [],
+                "width": "12px",
+                "height": "12px",
+                "cornerRadius": "30px",
+                "borderWidth": "2px",
+                "borderColor": "#B7B7B7"
+              },
+              {
+                "type": "filler"
+              }
+            ]
+          },
+          {
+            "type": "text",
+            "text": "新埔民生",
+            "size": "md",
+            "color": "#1A1A1A",
+            "weight": "regular",
+            "gravity": "center",
+            "flex": 4,
+            "wrap": true
+          }
+        ]
+      },
+      {
+        "type": "box",
+        "layout": "horizontal",
+        "height": "30px",
+        "spacing": "lg",
+        "contents": [
+          {
+            "type": "box",
+            "layout": "baseline",
+            "contents": [
+              {
+                "type": "filler"
+              }
+            ],
+            "flex": 2
+          },
+          {
+            "type": "box",
+            "layout": "horizontal",
+            "width": "12px",
+            "flex": 0,
+            "contents": [
+              {
+                "type": "filler"
+              },
+              {
+                "type": "box",
+                "layout": "vertical",
+                "contents": [],
+                "width": "2px",
+                "backgroundColor": "#d1d1d1"
+              },
+              {
+                "type": "filler"
+              }
+            ]
+          },
+          {
+            "type": "text",
+            "text": " ",
+            "size": "xs",
+            "color": "#5C5C5C",
+            "flex": 4
+          }
+        ]
+      },
+      {
+        "type": "box",
+        "layout": "horizontal",
+        "spacing": "lg",
+        "contents": [
+          {
+            "type": "text",
+            "text": "進站中",
+            "size": "md",
+            "weight": "bold",
+            "color": "#EF454D",
+            "align": "end",
+            "gravity": "center",
+            "flex": 2
+          },
+          {
+            "type": "box",
+            "layout": "vertical",
+            "flex": 0,
+            "contents": [
+              {
+                "type": "filler"
+              },
+              {
+                "type": "box",
+                "layout": "vertical",
+                "contents": [],
+                "width": "12px",
+                "height": "12px",
+                "cornerRadius": "30px",
+                "borderWidth": "2px",
+                "borderColor": "#EF454D"
+              },
+              {
+                "type": "filler"
+              }
+            ]
+          },
+          {
+            "type": "text",
+            "text": "頭前庄",
+            "size": "md",
+            "color": "#EF454D",
+            "weight": "bold",
+            "gravity": "center",
+            "flex": 4,
+            "wrap": true
+          }
+        ]
+      }
+    ]
+  },
+  "footer": {
+    "type": "box",
+    "layout": "vertical",
+    "backgroundColor": "#FAFAF7",
+    "paddingAll": "12px",
+    "contents": [
+      {
+        "type": "text",
+        "text": "查詢於 13:45:12",
+        "size": "xs",
+        "color": "#5C5C5C"
+      }
+    ]
+  }
+}

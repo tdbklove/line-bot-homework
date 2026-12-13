@@ -1,0 +1,191 @@
+{
+  "type": "bubble",
+  "size": "mega",
+  "header": {
+    "type": "box",
+    "layout": "vertical",
+    "backgroundColor": "#6c757d",
+    "paddingAll": "16px",
+    "contents": [
+      {
+        "type": "text",
+        "text": "我的目的地",
+        "size": "lg",
+        "weight": "bold",
+        "color": "#FFFFFF",
+        "wrap": true
+      }
+    ]
+  },
+  "body": {
+    "type": "box",
+    "layout": "vertical",
+    "backgroundColor": "#FAFAF7",
+    "paddingAll": "20px",
+    "spacing": "lg",
+    "contents": [
+      {
+        "type": "box",
+        "layout": "vertical",
+        "spacing": "sm",
+        "contents": [
+          {
+            "type": "text",
+            "text": "住家",
+            "size": "md",
+            "weight": "bold",
+            "color": "#1A1A1A"
+          },
+          {
+            "type": "text",
+            "text": "新北市泰山區示範路",
+            "size": "sm",
+            "color": "#5C5C5C",
+            "wrap": true
+          },
+          {
+            "type": "box",
+            "layout": "vertical",
+            "borderWidth": "1px",
+            "borderColor": "#495057",
+            "cornerRadius": "8px",
+            "paddingAll": "10px",
+            "margin": "sm",
+            "contents": [
+              {
+                "type": "text",
+                "text": "開始導航",
+                "align": "center",
+                "size": "sm",
+                "weight": "bold",
+                "color": "#495057",
+                "action": {
+                  "type": "postback",
+                  "label": "開始導航",
+                  "data": "start_nav:home",
+                  "displayText": "開始導航"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "separator"
+      },
+      {
+        "type": "box",
+        "layout": "vertical",
+        "spacing": "sm",
+        "contents": [
+          {
+            "type": "text",
+            "text": "公司",
+            "size": "md",
+            "weight": "bold",
+            "color": "#1A1A1A"
+          },
+          {
+            "type": "text",
+            "text": "台北市中正區示範路",
+            "size": "sm",
+            "color": "#5C5C5C",
+            "wrap": true
+          },
+          {
+            "type": "box",
+            "layout": "vertical",
+            "borderWidth": "1px",
+            "borderColor": "#495057",
+            "cornerRadius": "8px",
+            "paddingAll": "10px",
+            "margin": "sm",
+            "contents": [
+              {
+                "type": "text",
+                "text": "開始導航",
+                "align": "center",
+                "size": "sm",
+                "weight": "bold",
+                "color": "#495057",
+                "action": {
+                  "type": "postback",
+                  "label": "開始導航",
+                  "data": "start_nav:company",
+                  "displayText": "開始導航"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "separator"
+      },
+      {
+        "type": "box",
+        "layout": "vertical",
+        "spacing": "sm",
+        "contents": [
+          {
+            "type": "text",
+            "text": "其他",
+            "size": "md",
+            "weight": "bold",
+            "color": "#1A1A1A"
+          },
+          {
+            "type": "text",
+            "text": "新北市泰山區明志路二段",
+            "size": "sm",
+            "color": "#5C5C5C",
+            "wrap": true
+          },
+          {
+            "type": "box",
+            "layout": "vertical",
+            "borderWidth": "1px",
+            "borderColor": "#495057",
+            "cornerRadius": "8px",
+            "paddingAll": "10px",
+            "margin": "sm",
+            "contents": [
+              {
+                "type": "text",
+                "text": "開始導航",
+                "align": "center",
+                "size": "sm",
+                "weight": "bold",
+                "color": "#495057",
+                "action": {
+                  "type": "postback",
+                  "label": "開始導航",
+                  "data": "start_nav:other",
+                  "displayText": "開始導航"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "footer": {
+    "type": "box",
+    "layout": "vertical",
+    "backgroundColor": "#FAFAF7",
+    "paddingAll": "12px",
+    "contents": [
+      {
+        "type": "button",
+        "style": "secondary",
+        "height": "sm",
+        "action": {
+          "type": "message",
+          "label": "變更目的地",
+          "text": "變更目的地"
+        }
+      }
+    ]
+  }
+}

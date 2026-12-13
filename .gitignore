@@ -2,3 +2,11 @@
 node_modules
 dump/*
 !dump/.gitkeep
+# 使用者資料（含 userId、目的地）
+db/users/
+# 原子寫入暫存檔
+*.tmp
+# 靜態資料與索引（npm run update-static 重新產生，檔案很大）
+db/
+# 測試程式與測試資料（含測試地點座標，不上傳）
+test/

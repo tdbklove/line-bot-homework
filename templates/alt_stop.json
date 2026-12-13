@@ -1,0 +1,153 @@
+{
+  "type": "bubble",
+  "size": "mega",
+  "header": {
+    "type": "box",
+    "layout": "vertical",
+    "backgroundColor": "#6c757d",
+    "paddingAll": "16px",
+    "contents": [
+      {
+        "type": "text",
+        "text": "附近有更快的站牌",
+        "size": "lg",
+        "weight": "bold",
+        "color": "#FFFFFF",
+        "wrap": true
+      }
+    ]
+  },
+  "body": {
+    "type": "box",
+    "layout": "vertical",
+    "backgroundColor": "#FAFAF7",
+    "paddingAll": "20px",
+    "spacing": "md",
+    "contents": [
+      {
+        "type": "box",
+        "layout": "horizontal",
+        "spacing": "md",
+        "contents": [
+          {
+            "type": "text",
+            "text": "目前站牌：捷運丹鳳站",
+            "size": "sm",
+            "weight": "bold",
+            "color": "#1A1A1A",
+            "flex": 5,
+            "wrap": true
+          },
+          {
+            "type": "text",
+            "text": "等車 12 分",
+            "size": "md",
+            "weight": "bold",
+            "color": "#1A1A1A",
+            "align": "end",
+            "flex": 3
+          }
+        ]
+      },
+      {
+        "type": "text",
+        "text": "等車時間較長",
+        "size": "sm",
+        "color": "#5C5C5C",
+        "wrap": true
+      },
+      {
+        "type": "separator"
+      },
+      {
+        "type": "box",
+        "layout": "horizontal",
+        "spacing": "md",
+        "contents": [
+          {
+            "type": "text",
+            "text": "替代站牌：捷運頭前庄站",
+            "size": "sm",
+            "weight": "bold",
+            "color": "#1A1A1A",
+            "flex": 5,
+            "wrap": true
+          },
+          {
+            "type": "text",
+            "text": "約 7 分",
+            "size": "md",
+            "weight": "bold",
+            "color": "#1A1A1A",
+            "align": "end",
+            "flex": 3
+          }
+        ]
+      },
+      {
+        "type": "text",
+        "text": "步行 4 分・等車 3 分",
+        "size": "sm",
+        "color": "#5C5C5C",
+        "wrap": true
+      }
+    ]
+  },
+  "footer": {
+    "type": "box",
+    "layout": "vertical",
+    "backgroundColor": "#FAFAF7",
+    "paddingAll": "12px",
+    "contents": [
+      {
+        "type": "box",
+        "layout": "vertical",
+        "borderWidth": "1px",
+        "borderColor": "#495057",
+        "cornerRadius": "8px",
+        "paddingAll": "10px",
+        "margin": "sm",
+        "contents": [
+          {
+            "type": "text",
+            "text": "改走替代站牌",
+            "align": "center",
+            "size": "sm",
+            "weight": "bold",
+            "color": "#495057",
+            "action": {
+              "type": "postback",
+              "label": "改走替代站牌",
+              "data": "use_alt_stop",
+              "displayText": "改走替代站牌"
+            }
+          }
+        ]
+      },
+      {
+        "type": "box",
+        "layout": "vertical",
+        "backgroundColor": "#DEE2E6",
+        "cornerRadius": "8px",
+        "paddingAll": "10px",
+        "margin": "lg",
+        "contents": [
+          {
+            "type": "text",
+            "text": "維持原站牌",
+            "align": "center",
+            "size": "sm",
+            "weight": "bold",
+            "color": "#1A1A1A",
+            "action": {
+              "type": "message",
+              "label": "維持原站牌",
+              "text": "維持原站牌"
+            }
+          }
+        ]
+      }
+    ],
+    "spacing": "lg"
+  }
+}

@@ -1,0 +1,202 @@
+{
+  "type": "bubble",
+  "size": "mega",
+  "header": {
+    "type": "box",
+    "layout": "vertical",
+    "backgroundColor": "#6c757d",
+    "paddingAll": "16px",
+    "spacing": "sm",
+    "contents": [
+      {
+        "type": "text",
+        "text": "前往 泰山訓練場",
+        "size": "lg",
+        "weight": "bold",
+        "color": "#FFFFFF",
+        "wrap": true
+      },
+      {
+        "type": "text",
+        "text": "約 42 分・公車 2 段",
+        "size": "sm",
+        "color": "#FFFFFF",
+        "wrap": true
+      }
+    ]
+  },
+  "body": {
+    "type": "box",
+    "layout": "vertical",
+    "backgroundColor": "#FAFAF7",
+    "paddingAll": "20px",
+    "spacing": "md",
+    "contents": [
+      {
+        "type": "box",
+        "layout": "horizontal",
+        "spacing": "md",
+        "contents": [
+          {
+            "type": "text",
+            "text": "步行",
+            "size": "md",
+            "weight": "bold",
+            "color": "#1A1A1A",
+            "flex": 2
+          },
+          {
+            "type": "text",
+            "text": "步行到 丹鳳站",
+            "size": "sm",
+            "weight": "regular",
+            "color": "#5C5C5C",
+            "wrap": true,
+            "flex": 5
+          },
+          {
+            "type": "text",
+            "text": "3 分",
+            "size": "md",
+            "weight": "bold",
+            "color": "#1A1A1A",
+            "align": "end",
+            "flex": 2
+          }
+        ]
+      },
+      {
+        "type": "separator"
+      },
+      {
+        "type": "box",
+        "layout": "horizontal",
+        "spacing": "md",
+        "contents": [
+          {
+            "type": "text",
+            "text": "公車",
+            "size": "md",
+            "weight": "bold",
+            "color": "#1A1A1A",
+            "flex": 2
+          },
+          {
+            "type": "text",
+            "text": "930 上車 丹鳳站 → 下車 某站",
+            "size": "sm",
+            "weight": "regular",
+            "color": "#5C5C5C",
+            "wrap": true,
+            "flex": 5
+          },
+          {
+            "type": "text",
+            "text": "15 分",
+            "size": "md",
+            "weight": "bold",
+            "color": "#1A1A1A",
+            "align": "end",
+            "flex": 2
+          }
+        ]
+      },
+      {
+        "type": "separator"
+      },
+      {
+        "type": "box",
+        "layout": "horizontal",
+        "spacing": "md",
+        "contents": [
+          {
+            "type": "text",
+            "text": "捷運",
+            "size": "md",
+            "weight": "bold",
+            "color": "#1A1A1A",
+            "flex": 2
+          },
+          {
+            "type": "text",
+            "text": "環狀線 頭前庄 → 新北產業園區",
+            "size": "sm",
+            "weight": "regular",
+            "color": "#5C5C5C",
+            "wrap": true,
+            "flex": 5
+          },
+          {
+            "type": "text",
+            "text": "12 分",
+            "size": "md",
+            "weight": "bold",
+            "color": "#1A1A1A",
+            "align": "end",
+            "flex": 2
+          }
+        ]
+      },
+      {
+        "type": "separator"
+      },
+      {
+        "type": "box",
+        "layout": "horizontal",
+        "spacing": "md",
+        "contents": [
+          {
+            "type": "text",
+            "text": "步行",
+            "size": "md",
+            "weight": "bold",
+            "color": "#1A1A1A",
+            "flex": 2
+          },
+          {
+            "type": "text",
+            "text": "步行到 泰山訓練場",
+            "size": "sm",
+            "weight": "regular",
+            "color": "#5C5C5C",
+            "wrap": true,
+            "flex": 5
+          },
+          {
+            "type": "text",
+            "text": "5 分",
+            "size": "md",
+            "weight": "bold",
+            "color": "#1A1A1A",
+            "align": "end",
+            "flex": 2
+          }
+        ]
+      },
+      {
+        "type": "separator"
+      },
+      {
+        "type": "text",
+        "text": "※ 等車時間為估計值",
+        "size": "xs",
+        "color": "#EF454D",
+        "wrap": true
+      }
+    ]
+  },
+  "footer": {
+    "type": "box",
+    "layout": "vertical",
+    "backgroundColor": "#FAFAF7",
+    "paddingAll": "12px",
+    "contents": [
+      {
+        "type": "text",
+        "text": "查詢於 13:45:12",
+        "size": "xs",
+        "color": "#5C5C5C"
+      }
+    ]
+  }
+}

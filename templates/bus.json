@@ -1,0 +1,145 @@
+{
+  "type": "bubble",
+  "size": "mega",
+  "header": {
+    "type": "box",
+    "layout": "vertical",
+    "backgroundColor": "#30AAB0",
+    "paddingAll": "16px",
+    "contents": [
+      {
+        "type": "text",
+        "text": "丹鳳",
+        "size": "lg",
+        "weight": "bold",
+        "color": "#FFFFFF",
+        "wrap": true
+      }
+    ]
+  },
+  "body": {
+    "type": "box",
+    "layout": "vertical",
+    "backgroundColor": "#FAFAF7",
+    "paddingAll": "20px",
+    "spacing": "lg",
+    "contents": [
+      {
+        "type": "box",
+        "layout": "horizontal",
+        "spacing": "md",
+        "contents": [
+          {
+            "type": "text",
+            "text": "930",
+            "size": "md",
+            "weight": "bold",
+            "color": "#1A1A1A",
+            "flex": 2
+          },
+          {
+            "type": "text",
+            "text": "往 萬坪公園",
+            "size": "sm",
+            "color": "#5C5C5C",
+            "wrap": true,
+            "flex": 4
+          },
+          {
+            "type": "text",
+            "text": "3 分",
+            "size": "md",
+            "weight": "bold",
+            "color": "#1A1A1A",
+            "align": "end",
+            "flex": 2
+          }
+        ]
+      },
+      {
+        "type": "separator"
+      },
+      {
+        "type": "box",
+        "layout": "horizontal",
+        "spacing": "md",
+        "contents": [
+          {
+            "type": "text",
+            "text": "648",
+            "size": "md",
+            "weight": "bold",
+            "color": "#1A1A1A",
+            "flex": 2
+          },
+          {
+            "type": "text",
+            "text": "往 錦繡站",
+            "size": "sm",
+            "color": "#5C5C5C",
+            "wrap": true,
+            "flex": 4
+          },
+          {
+            "type": "text",
+            "text": "未發車",
+            "size": "md",
+            "weight": "bold",
+            "color": "#5C5C5C",
+            "align": "end",
+            "flex": 2
+          }
+        ]
+      },
+      {
+        "type": "separator"
+      },
+      {
+        "type": "box",
+        "layout": "horizontal",
+        "spacing": "md",
+        "contents": [
+          {
+            "type": "text",
+            "text": "F151-0930",
+            "size": "md",
+            "weight": "bold",
+            "color": "#1A1A1A",
+            "flex": 2
+          },
+          {
+            "type": "text",
+            "text": "往 石門區公所",
+            "size": "sm",
+            "color": "#5C5C5C",
+            "wrap": true,
+            "flex": 4
+          },
+          {
+            "type": "text",
+            "text": "已駛離",
+            "size": "md",
+            "weight": "bold",
+            "color": "#5C5C5C",
+            "align": "end",
+            "flex": 2
+          }
+        ]
+      }
+    ]
+  },
+  "footer": {
+    "type": "box",
+    "layout": "vertical",
+    "backgroundColor": "#FAFAF7",
+    "paddingAll": "12px",
+    "contents": [
+      {
+        "type": "text",
+        "text": "查詢於 13:45:12",
+        "size": "xs",
+        "color": "#5C5C5C"
+      }
+    ]
+  }
+}

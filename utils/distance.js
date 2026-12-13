@@ -33,3 +33,9 @@ export const distance = (lat1, lon1, lat2, lon2, unit) => {
     return dist
   }
 }
+
+/**
+ * 計算兩點距離（公尺），參數順序與 distance 相同
+ * @returns {number} 公尺
+ */
+export const meters = (lat1, lon1, lat2, lon2) => distance(lat1, lon1, lat2, lon2, 'K') * 1000

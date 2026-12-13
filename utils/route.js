@@ -1,0 +1,324 @@
+// 路線判斷（交接文件第 5 節）：把 MaaS 回傳的路線整理成最多 3 個方案
+// 流程：整理格式 → 5.1 同路線合併 → 5.5 捷運最少站數替代 → 5.3 公車段數 → 5.4 步行剔除與排序
+// 只做計算，不呼叫 API；MaaS 由 services/maas.js 呼叫，即時到站在之後的階段處理
+import {
+  findStopsByName,
+  findBusRoutesBetween,
+  findMrtStationIDs,
+  findMrtLineID,
+  findMrtFewestStations,
+  countMrtStations,
+  getMrtLine,
+  getMrtStation,
+  getMrtTransferMinutes,
+} from './staticData.js'
+
+export const MAX_PLANS = 3
+export const MAX_BUS_SEGMENTS = 2 // 5.3 公車最多 2 段
+export const LONG_WALK_EXTRA_MINUTES = 15 // 5.4 步行比最短者多 15 分鐘以上剔除
+export const MAX_EXTRA_MRT_TRANSFERS = 1 // 5.5 替代路線最多比 MaaS 多轉乘 1 次
+const STOP_MATCH_METERS = 300 // MaaS 站牌座標與 TDX 同名站牌的比對半徑
+const DEFAULT_TRANSFER_MINUTES = 5 // 捷運轉乘查不到資料時的預設值
+
+const minutes = (seconds) => Math.round((seconds ?? 0) / 60)
+const place = (p) => ({ name: p?.name ?? '', lat: p?.location?.lat, lon: p?.location?.lng })
+
+// ---------- 1. 整理 MaaS 格式 ----------
+
+/**
+ * 把一條 MaaS 路線轉成方案
+ * segments：
+ *   walk { kind, minutes, to }                   連續的步行（含站內步行）合併成一段
+ *   bus  { kind, minutes, waitMinutes, board, alight, routes, stopCount, headsign }
+ *   mrt  { kind, minutes, waitMinutes, board, alight, line, lineName, lineColor, stations, headsign }
+ * waitMinutes 是 MaaS 預估的等車時間（交接文件：等車時間為估計值）
+ */
+export function normalizeRoute(route) {
+  const segments = []
+  let wait = 0
+
+  for (const s of route.sections ?? []) {
+    const mins = minutes(s.travelSummary?.duration)
+
+    if (s.type === 'waiting') {
+      wait += mins
+      continue
+    }
+
+    if (s.type === 'pedestrian' || s.type === 'pedestrian-station') {
+      const last = segments.at(-1)
+      if (last?.kind === 'walk') {
+        last.minutes += mins
+        last.to = place(s.arrival?.place)
+      } else {
+        segments.push({ kind: 'walk', minutes: mins, to: place(s.arrival?.place) })
+      }
+      continue
+    }
+
+    if (s.type === 'transit') {
+      const t = s.transport ?? {}
+      const base = {
+        minutes: mins,
+        waitMinutes: wait,
+        board: place(s.departure?.place),
+        alight: place(s.arrival?.place),
+        headsign: t.headsign ?? '',
+        departTime: s.departure?.time ?? null,
+        arriveTime: s.arrival?.time ?? null,
+      }
+      wait = 0
+
+      if (t.mode === 'MRT') {
+        const line = findMrtLineID(t.name)
+        segments.push({
+          kind: 'mrt',
+          ...base,
+          line, // 機場捷運等不在資料內的路線為 null
+          lineName: t.name ?? '',
+          lineColor: line ? getMrtLine(line).color : t.route_color || '',
+          stations: (s.intermediateStops?.length ?? 0) + 2, // 含上下車站
+        })
+      } else {
+        segments.push({
+          kind: 'bus',
+          ...base,
+          routes: [t.shortName || t.name || ''],
+          stopCount: (s.intermediateStops?.length ?? 0) + 1,
+        })
+      }
+      continue
+    }
+    // 其他類型（例如 drive）理論上不會出現，因為 first/last_mile_mode 已設為步行
+  }
+
+  return summarize({
+    source: 'maas',
+    totalMinutes: minutes(route.travel_time),
+    estimated: false,
+    longWalk: false,
+    segments,
+  })
+}
+
+// 由 segments 計算方案的統計欄位
+function summarize(plan) {
+  const transit = plan.segments.filter((s) => s.kind !== 'walk')
+  plan.busCount = transit.filter((s) => s.kind === 'bus').length
+  // 轉乘數 = 大眾運輸段數 − 1（步行不計入）
+  plan.transfers = Math.max(transit.length - 1, 0)
+  plan.walkMinutes = plan.segments
+    .filter((s) => s.kind === 'walk')
+    .reduce((sum, s) => sum + s.minutes, 0)
+  // 方案類型：忽略開頭走到站牌的步行，以第一個大眾運輸工具判斷；全程步行才是 walk
+  plan.type = transit[0]?.kind ?? 'walk'
+  plan.key = planKey(plan)
+  return plan
+}
+
+// 5.1 行程識別：上車站 → 轉乘點 → 下車站，公車不看車號，捷運看路線
+const planKey = (plan) =>
+  plan.segments
+    .filter((s) => s.kind !== 'walk')
+    .map((s) =>
+      s.kind === 'mrt'
+        ? `M:${s.line ?? s.lineName}:${s.board.name}>${s.alight.name}`
+        : `B:${s.board.name}>${s.alight.name}`,
+    )
+    .join('|') || 'walk'
+
+// ---------- 2. 5.1 同路線合併 ----------
+
+/**
+ * 同一行程只留最快的一個；公車段補上同站上下車的其他公車
+ * 例：905 / 643 / 648 都從建業路到捷運新店區公所站，合併成同一段
+ */
+export function mergeSameItinerary(plans) {
+  const byKey = new Map()
+  for (const p of plans) {
+    const old = byKey.get(p.key)
+    if (!old || p.totalMinutes < old.totalMinutes) byKey.set(p.key, p)
+  }
+
+  const merged = [...byKey.values()]
+  for (const p of merged) {
+    for (const seg of p.segments) {
+      if (seg.kind === 'bus') addAlternativeBuses(seg)
+    }
+  }
+  return merged
+}
+
+// 用站名 + 座標找 TDX 站牌，再找所有一班可達的公車
+function addAlternativeBuses(seg) {
+  const near = (pt) => ({ lat: pt.lat, lon: pt.lon, radius: STOP_MATCH_METERS })
+  const board = findStopsByName(seg.board.name, near(seg.board)).map((s) => s.uid)
+  const alight = findStopsByName(seg.alight.name, near(seg.alight)).map((s) => s.uid)
+  if (board.length === 0 || alight.length === 0) {
+    // TODO: MaaS 站名與 TDX 不一致時，只保留 MaaS 提供的公車
+    seg.busOptions = []
+    return
+  }
+
+  seg.busOptions = findBusRoutesBetween(board, alight)
+  for (const name of seg.busOptions.map((r) => r.routeName)) {
+    if (!seg.routes.includes(name)) seg.routes.push(name)
+  }
+}
+
+// ---------- 3. 5.5 捷運最少站數替代方案 ----------
+
+/**
+ * 計算方案中連續捷運段（中間沒有公車）的站數，與最少站數路線比較
+ * @returns 替代方案，或 null（無法計算或 MaaS 已是最少站數）
+ */
+export function buildMrtAlternative(plan) {
+  const idx = plan.segments.map((s, i) => (s.kind === 'mrt' ? i : -1)).filter((i) => i >= 0)
+  if (idx.length === 0) return null
+
+  // 只處理第一組連續捷運段：從第一個捷運段到下一個非捷運的大眾運輸段之前
+  const first = idx[0]
+  let last = first
+  for (let i = first + 1; i < plan.segments.length; i++) {
+    if (plan.segments[i].kind === 'mrt') last = i
+    else if (plan.segments[i].kind === 'bus') break
+  }
+  const mrtSegs = plan.segments.slice(first, last + 1).filter((s) => s.kind === 'mrt')
+  if (mrtSegs.some((s) => !s.line)) return null // 機場捷運等無站序資料
+
+  // MaaS 各段換成站號，計算 MaaS 路線站數
+  const legs = mrtSegs.map((s) => ({
+    line: s.line,
+    from: idOnLine(s.board.name, s.line),
+    to: idOnLine(s.alight.name, s.line),
+  }))
+  if (legs.some((l) => !l.from || !l.to)) return null
+  const maasStations = countMrtStations(legs)
+  if (!maasStations) return null
+  plan.mrtStations = maasStations
+
+  // 起點、終點的所有站號組合中，找最少站數；轉乘最多比 MaaS 多 1 次
+  // （新店區公所 → 丹鳳：MaaS 轉 1 次 23 站，替代轉 2 次 17 站）
+  const maxTransfers = mrtSegs.length - 1 + MAX_EXTRA_MRT_TRANSFERS
+  let best = null
+  for (const a of findMrtStationIDs(mrtSegs[0].board.name)) {
+    for (const b of findMrtStationIDs(mrtSegs.at(-1).alight.name)) {
+      const r = findMrtFewestStations(a, b, { maxTransfers })
+      if (r && (!best || r.stations < best.stations)) best = r
+    }
+  }
+  if (!best || best.stations >= maasStations) return null
+
+  // 時間估算：用 MaaS 捷運段的平均每站時間，加上轉乘時間
+  const rideMinutes = mrtSegs.reduce((sum, s) => sum + s.minutes, 0)
+  const perStation = rideMinutes / Math.max(maasStations - 1, 1)
+  const altSegs = best.legs.map((leg, i) => {
+    const line = getMrtLine(leg.line)
+    const transfer =
+      i === 0
+        ? (mrtSegs[0].waitMinutes ?? 0)
+        : (getMrtTransferMinutes(best.legs[i - 1].to, leg.from) ?? DEFAULT_TRANSFER_MINUTES)
+    return {
+      kind: 'mrt',
+      minutes: Math.round((i === 0 ? leg.stations - 1 : leg.stations) * perStation),
+      waitMinutes: transfer,
+      board: stationPlace(leg.from),
+      alight: stationPlace(leg.to),
+      headsign: '', // 方向文字在即時到站階段處理
+      line: leg.line,
+      lineName: line.name,
+      lineColor: line.color,
+      stations: i === 0 ? leg.stations : leg.stations + 1,
+    }
+  })
+
+  // 原捷運區段（含中間的步行、等車）的時間，換成估算時間
+  const oldPart = plan.segments
+    .slice(first, last + 1)
+    .reduce((sum, s) => sum + s.minutes + (s.waitMinutes ?? 0), 0)
+  const newPart = altSegs.reduce((sum, s) => sum + s.minutes + s.waitMinutes, 0)
+
+  const alt = summarize({
+    source: 'mrt-fewest-stations',
+    totalMinutes: plan.totalMinutes - oldPart + newPart,
+    estimated: true,
+    longWalk: false,
+    segments: [...plan.segments.slice(0, first), ...altSegs, ...plan.segments.slice(last + 1)],
+  })
+  alt.mrtStations = best.stations
+  alt.replaces = plan.key
+  return alt
+}
+
+const idOnLine = (name, line) =>
+  findMrtStationIDs(name).find((id) => getMrtStation(id).line === line) ?? null
+
+const stationPlace = (id) => {
+  const s = getMrtStation(id)
+  return { name: s.name, lat: s.lat, lon: s.lon, id }
+}
+
+// ---------- 4. 5.3 + 5.4 剔除與排序 ----------
+
+/**
+ * 5.3 公車段數 ≤ 2；5.4 步行剔除與排序（尚未截取前 3 個）
+ */
+export function filterAndSort(plans) {
+  // 5.3：超過 2 段公車的剔除，除非沒有其他方案
+  let list = plans.filter((p) => p.busCount <= MAX_BUS_SEGMENTS)
+  if (list.length === 0) list = [...plans]
+
+  // 5.4：步行比最短者多 15 分鐘以上剔除；剔除後只剩一個時補回並標示「步行較長」
+  const minWalk = Math.min(...list.map((p) => p.walkMinutes))
+  const ok = list.filter((p) => p.walkMinutes - minWalk < LONG_WALK_EXTRA_MINUTES)
+  const long = list.filter((p) => p.walkMinutes - minWalk >= LONG_WALK_EXTRA_MINUTES)
+  if (ok.length <= 1) {
+    for (const p of long) p.longWalk = true
+    list = [...ok, ...long]
+  } else {
+    list = ok
+  }
+
+  // 轉乘數由少到多，相同時總時間由短到長（步行較長的排最後）
+  list.sort(
+    (a, b) =>
+      Number(a.longWalk) - Number(b.longWalk) ||
+      a.transfers - b.transfers ||
+      a.totalMinutes - b.totalMinutes,
+  )
+
+  return list
+}
+
+// ---------- 主流程 ----------
+
+/**
+ * MaaS 路線 → 最多 3 個方案
+ * @param {object[]} maasRoutes services/maas.js 回傳的 routes
+ * @returns {object[]} 方案，第一個是最佳方案（再次分享位置時使用）
+ */
+export function planRoutes(maasRoutes) {
+  if (!maasRoutes?.length) return []
+
+  const top = filterAndSort(mergeSameItinerary(maasRoutes.map(normalizeRoute))).slice(0, MAX_PLANS)
+
+  // 5.5：從要顯示的方案中，最多補 1 條捷運最少站數替代方案（站數最少者）
+  let alternative = null
+  for (const p of top) {
+    const alt = buildMrtAlternative(p)
+    if (alt && (!alternative || alt.mrtStations < alternative.mrtStations)) alternative = alt
+  }
+
+  if (alternative) {
+    // 插在對應的 MaaS 方案前面（站數少的排前面），兩者都要列出；超過 3 個時移除最後一個其他方案
+    const source = top.find((p) => p.key === alternative.replaces)
+    alternative.longWalk = source.longWalk
+    top.splice(top.indexOf(source), 0, alternative)
+    if (top.length > MAX_PLANS) {
+      const drop = top.findLastIndex((p) => p !== source && p !== alternative)
+      top.splice(drop, 1)
+    }
+  }
+
+  return top
+}

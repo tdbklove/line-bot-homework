@@ -19,7 +19,10 @@
   },
   "scripts": {
     "start": "node index.js",
-    "dev": "nodemon index.js"
+    "dev": "nodemon index.js",
+    "update-static": "node utils/updateStatic.js && node utils/buildIndex.js",
+    "build-index": "node utils/buildIndex.js",
+    "test": "node --test test/"
   },
   "keywords": [],
   "author": "",

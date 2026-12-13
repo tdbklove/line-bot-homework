@@ -1,0 +1,194 @@
+{
+  "type": "bubble",
+  "size": "mega",
+  "header": {
+    "type": "box",
+    "layout": "vertical",
+    "backgroundColor": "#6c757d",
+    "paddingAll": "16px",
+    "contents": [
+      {
+        "type": "text",
+        "text": "請選擇目的地",
+        "size": "lg",
+        "weight": "bold",
+        "color": "#FFFFFF",
+        "wrap": true
+      }
+    ]
+  },
+  "body": {
+    "type": "box",
+    "layout": "vertical",
+    "backgroundColor": "#FAFAF7",
+    "paddingAll": "20px",
+    "spacing": "lg",
+    "contents": [
+      {
+        "type": "box",
+        "layout": "vertical",
+        "spacing": "sm",
+        "contents": [
+          {
+            "type": "text",
+            "text": "明志科技大學",
+            "size": "md",
+            "weight": "bold",
+            "color": "#1A1A1A",
+            "wrap": true
+          },
+          {
+            "type": "text",
+            "text": "新北市泰山區工專路84號",
+            "size": "sm",
+            "color": "#5C5C5C",
+            "wrap": true
+          },
+          {
+            "type": "box",
+            "layout": "vertical",
+            "borderWidth": "1px",
+            "borderColor": "#495057",
+            "cornerRadius": "8px",
+            "paddingAll": "10px",
+            "margin": "sm",
+            "contents": [
+              {
+                "type": "text",
+                "text": "選這個",
+                "align": "center",
+                "size": "sm",
+                "weight": "bold",
+                "color": "#495057",
+                "action": {
+                  "type": "postback",
+                  "label": "選這個",
+                  "data": "pick_dest:1",
+                  "displayText": "選這個"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "separator"
+      },
+      {
+        "type": "box",
+        "layout": "vertical",
+        "spacing": "sm",
+        "contents": [
+          {
+            "type": "text",
+            "text": "泰山訓練場",
+            "size": "md",
+            "weight": "bold",
+            "color": "#1A1A1A",
+            "wrap": true
+          },
+          {
+            "type": "text",
+            "text": "新北市泰山區明志路二段",
+            "size": "sm",
+            "color": "#5C5C5C",
+            "wrap": true
+          },
+          {
+            "type": "box",
+            "layout": "vertical",
+            "borderWidth": "1px",
+            "borderColor": "#495057",
+            "cornerRadius": "8px",
+            "paddingAll": "10px",
+            "margin": "sm",
+            "contents": [
+              {
+                "type": "text",
+                "text": "選這個",
+                "align": "center",
+                "size": "sm",
+                "weight": "bold",
+                "color": "#495057",
+                "action": {
+                  "type": "postback",
+                  "label": "選這個",
+                  "data": "pick_dest:2",
+                  "displayText": "選這個"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "separator"
+      },
+      {
+        "type": "box",
+        "layout": "vertical",
+        "spacing": "sm",
+        "contents": [
+          {
+            "type": "text",
+            "text": "泰山國中",
+            "size": "md",
+            "weight": "bold",
+            "color": "#1A1A1A",
+            "wrap": true
+          },
+          {
+            "type": "text",
+            "text": "新北市泰山區示範路",
+            "size": "sm",
+            "color": "#5C5C5C",
+            "wrap": true
+          },
+          {
+            "type": "box",
+            "layout": "vertical",
+            "borderWidth": "1px",
+            "borderColor": "#495057",
+            "cornerRadius": "8px",
+            "paddingAll": "10px",
+            "margin": "sm",
+            "contents": [
+              {
+                "type": "text",
+                "text": "選這個",
+                "align": "center",
+                "size": "sm",
+                "weight": "bold",
+                "color": "#495057",
+                "action": {
+                  "type": "postback",
+                  "label": "選這個",
+                  "data": "pick_dest:3",
+                  "displayText": "選這個"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "footer": {
+    "type": "box",
+    "layout": "vertical",
+    "backgroundColor": "#FAFAF7",
+    "paddingAll": "12px",
+    "contents": [
+      {
+        "type": "button",
+        "style": "secondary",
+        "height": "sm",
+        "action": {
+          "type": "message",
+          "label": "都不是，重新輸入關鍵字",
+          "text": "重新搜尋"
+        }
+      }
+    ]
+  }
+}
