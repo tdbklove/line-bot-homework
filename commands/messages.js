@@ -2,6 +2,7 @@
 import { PLACE_SLOTS } from '../templates/places.js'
 
 export const TEXT = {
+  welcome: '歡迎使用大眾運輸導航！只要分享位置，就會告訴你搭哪班車、還要等幾分鐘。',
   shareHint: '請點擊輸入列左側的位置圖示，分享目前位置。',
   noPlaces:
     '還沒有儲存任何地點。請直接輸入地點名稱或地址（例如：台北車站、新北市泰山區工專路84號）來設定。',
