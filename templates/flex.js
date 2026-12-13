@@ -38,7 +38,10 @@ export const postback = (label, data, displayText = label) => ({
   displayText,
 })
 
-/** 外框按鈕（設計稿的「選這個」「開始導航」） */
+/**
+ * 外框按鈕（設計稿的「選這個」「開始導航」）
+ * 點擊動作放在整個框上：設計稿放在文字上，只有點到字才有反應，常常要點好幾次
+ */
 export const outlineButton = (label, action) => ({
   type: 'box',
   layout: 'vertical',
@@ -47,13 +50,13 @@ export const outlineButton = (label, action) => ({
   cornerRadius: '8px',
   paddingAll: '10px',
   margin: 'sm',
+  ...(action ? { action } : {}),
   contents: [
     text(label, {
       align: 'center',
       size: 'sm',
       weight: 'bold',
       color: action ? COLORS.button : COLORS.disabled,
-      ...(action ? { action } : {}),
     }),
   ],
 })

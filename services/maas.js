@@ -1,11 +1,14 @@
 import { tdxGet } from './tdx.js'
 import { log } from '../utils/logger.js'
 
+const NO_SERVICE_CODE = 40001
+
 /**
  * 呼叫 TDX MaaS 規劃大眾運輸路線（只負責呼叫 API，路線判斷在 utils/route.js）
  * @param {{lat: number, lon: number}} origin 起點
  * @param {{lat: number, lon: number}} destination 目的地
- * @returns {Promise<{status: 'success' | 'no_route', routes: object[]}>}
+ * @returns {Promise<{status: 'success' | 'no_route' | 'no_service', routes: object[]}>}
+ *   no_service：目前時段沒有大眾運輸（例如已過末班車）
  *   API 異常時會丟出錯誤，呼叫端要和「沒有路線」分開處理
  */
 export default async (origin, destination) => {
@@ -33,6 +36,13 @@ export default async (origin, destination) => {
 
     return { status, routes }
   } catch (error) {
+    // 實測：已過末班車、還沒有首班車時，TDX 不回傳空路線，而是回 40001「API spec params is wrong」
+    // （同一組參數白天可以查到路線），視為目前沒有車可搭，不當成服務故障
+    if (error.response?.data?.error?.code === NO_SERVICE_CODE) {
+      await log('maas', { params, status: 'no_service', response: error.response.data })
+      return { status: 'no_service', routes: [] }
+    }
+
     await log('maas', {
       params,
       status: 'error',

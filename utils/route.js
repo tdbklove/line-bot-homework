@@ -1,6 +1,7 @@
 // 路線判斷（交接文件第 5 節）：把 MaaS 回傳的路線整理成最多 3 個方案
 // 流程：整理格式 → 5.1 同路線合併 → 5.5 捷運最少站數替代 → 5.3 公車段數 → 5.4 步行剔除與排序
 // 只做計算，不呼叫 API；MaaS 由 services/maas.js 呼叫，即時到站在之後的階段處理
+import { meters } from './distance.js'
 import {
   findStopsByName,
   findBusRoutesBetween,
@@ -17,11 +18,24 @@ export const MAX_PLANS = 3
 export const MAX_BUS_SEGMENTS = 2 // 5.3 公車最多 2 段
 export const LONG_WALK_EXTRA_MINUTES = 15 // 5.4 步行比最短者多 15 分鐘以上剔除
 export const MAX_EXTRA_MRT_TRANSFERS = 1 // 5.5 替代路線最多比 MaaS 多轉乘 1 次
+export const MAX_WALK_MINUTES = 10 // 5.7 步行 ≤ 10 分鐘視為可走路
+// 直線距離換算步行時間：實際路線約為直線的 1.3 倍，步行速度每分鐘約 70 公尺
+const WALK_DETOUR = 1.3
+const WALK_METERS_PER_MINUTE = 70
 const STOP_MATCH_METERS = 300 // MaaS 站牌座標與 TDX 同名站牌的比對半徑
 const DEFAULT_TRANSFER_MINUTES = 5 // 捷運轉乘查不到資料時的預設值
 
 const minutes = (seconds) => Math.round((seconds ?? 0) / 60)
 const place = (p) => ({ name: p?.name ?? '', lat: p?.location?.lat, lon: p?.location?.lng })
+
+/**
+ * 估算兩點間的步行分鐘數（直線距離 × 繞路係數）
+ * MaaS 一定會安排搭車、不會給純步行方案，所以 5.7 的可走路判斷用估算值
+ */
+export function estimateWalkMinutes(from, to) {
+  const m = meters(from.lat, from.lon, to.lat, to.lon) * WALK_DETOUR
+  return Math.max(1, Math.round(m / WALK_METERS_PER_MINUTE))
+}
 
 // ---------- 1. 整理 MaaS 格式 ----------
 

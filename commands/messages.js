@@ -18,8 +18,10 @@ export const TEXT = {
   navStart: (name) => `目的地：${name}\n請在 10 分鐘內分享目前位置。`,
   pickDestFirst: '要去哪裡呢？請先選擇目的地。',
   routeFailed: '路線規劃服務暫時無法使用，請稍後再分享一次位置。',
+  noService: '目前沒有可搭乘的大眾運輸，可能已過末班車或還沒發車，請在營運時間再分享位置。',
   noRoute: '找不到大眾運輸路線，請確認目的地或稍後再試。',
-  walkOnly: (name) => `步行即可抵達「${name}」。`,
+  walkOnly: (name, minutes) =>
+    minutes ? `步行約 ${minutes} 分鐘即可抵達「${name}」。` : `步行即可抵達「${name}」。`,
 }
 
 /** 快速回覆：分享位置按鈕（開啟 LINE 的位置分享畫面） */

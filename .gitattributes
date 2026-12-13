@@ -1,0 +1,2 @@
+# 一律使用 LF 換行（Prettier 規則），避免 Windows 取出時改成 CRLF
+* text=auto eol=lf

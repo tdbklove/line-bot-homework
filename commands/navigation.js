@@ -4,7 +4,7 @@
 //   12 小時沒有再分享位置，視為已抵達並清除導航狀態
 import { randomUUID } from 'node:crypto'
 import maas from '../services/maas.js'
-import { planRoutes } from '../utils/route.js'
+import { planRoutes, estimateWalkMinutes, MAX_WALK_MINUTES } from '../utils/route.js'
 import { omit } from '../utils/userStore.js'
 import { getBusRealtime, getMrtRealtime, formatQueryTime } from '../utils/realtime.js'
 import { buildSavedPlacesBubble, PLACE_SLOTS } from '../templates/places.js'
@@ -47,8 +47,17 @@ export async function startNavigation(userId, slot, { store, now }) {
 
 async function plan(origin, dest, deps) {
   const result = await (deps.maas ?? maas)(origin, { lat: dest.lat, lon: dest.lon })
-  return result.status === 'success' ? planRoutes(result.routes) : []
+  return {
+    noService: result.status === 'no_service',
+    plans: result.status === 'success' ? planRoutes(result.routes) : [],
+  }
 }
+
+/** 只需步行：目的地的位置 + 步行時間（交接文件 4.5、4.6） */
+const walkReply = (dest, minutes) => [
+  locationMessage(dest.name, dest.address, dest.lat, dest.lon),
+  textMessage(TEXT.walkOnly(dest.name, minutes)),
+]
 
 /**
  * 4.5 / 4.6 依方案第一段回覆
@@ -59,12 +68,7 @@ async function plan(origin, dest, deps) {
  */
 export async function replyForPlan(plan, dest, deps = {}) {
   const seg = plan.segments.find((s) => s.kind !== 'walk')
-  if (!seg) {
-    return [
-      locationMessage(dest.name, dest.address, dest.lat, dest.lon),
-      textMessage(TEXT.walkOnly(dest.name)),
-    ]
-  }
+  if (!seg) return walkReply(dest, plan.totalMinutes)
   if (seg.kind === 'mrt') {
     const data = await getMrtRealtime(seg, deps.realtime)
     return [flexMessage(`${data.lineName} 到站資訊`, buildMrtBubble(data))]
@@ -89,12 +93,24 @@ export async function onLocation(userId, origin, deps) {
     return showSavedPlaces(userId, deps, TEXT.pickDestFirst)
   }
 
-  let plans
+  // 5.7 步行 10 分鐘內可到：不規劃路線，直接回覆目的地位置（MaaS 不會給純步行方案）
+  const walkMinutes = estimateWalkMinutes(origin, nav.dest)
+  if (walkMinutes <= MAX_WALK_MINUTES) {
+    await store.updateState(userId, (s) => ({
+      ...s,
+      nav: { ...s.nav, stage: 'navigating', expiresAt: now() + ARRIVAL_MS },
+    }))
+    return walkReply(nav.dest, walkMinutes)
+  }
+
+  let plans, noService
   try {
-    plans = await plan(origin, nav.dest, deps)
+    ;({ plans, noService } = await plan(origin, nav.dest, deps))
   } catch {
     return [textMessage(TEXT.routeFailed, locationQuickReply())]
   }
+  // 沒有車時只提示，不提供首班車方案（使用者決定）
+  if (noService) return [textMessage(TEXT.noService)]
   if (plans.length === 0) return [textMessage(TEXT.noRoute)]
 
   // 4.6 已選過方案：直接回覆當下最好的方案，不用重新選
