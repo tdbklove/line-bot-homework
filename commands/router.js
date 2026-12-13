@@ -1,0 +1,68 @@
+// 事件分派：LINE 事件 → 對應的處理函式 → 回覆訊息陣列
+// TODO: LINE webhook 與狀態機的資料夾位置待決（待決 #9），目前放在 commands/
+import { createUserStore } from '../utils/userStore.js'
+import { TEXT, textMessage, locationQuickReply } from './messages.js'
+import * as places from './places.js'
+import * as nav from './navigation.js'
+
+const defaultDeps = { store: createUserStore(), now: () => Date.now() }
+
+/** 圖文選單與文字指令 */
+const GO_WORDS = new Set(['go', '開始導航'])
+const MY_PLACES_WORDS = new Set(['我的地點'])
+const SHARE_WORDS = new Set(['分享位置'])
+
+async function onText(userId, text, deps) {
+  const t = text.trim()
+  if (GO_WORDS.has(t.toLowerCase())) return nav.showSavedPlaces(userId, deps)
+  if (MY_PLACES_WORDS.has(t)) return places.showMyPlaces(userId, deps)
+  if (SHARE_WORDS.has(t)) return [textMessage(TEXT.shareHint, locationQuickReply())]
+  if (!t) return []
+  return places.searchAndAsk(userId, t, deps)
+}
+
+async function onPostback(userId, data, deps) {
+  const [action, a, b] = data.split(':')
+  switch (action) {
+    case 'menu':
+      if (a === 'go') return nav.showSavedPlaces(userId, deps)
+      if (a === 'places') return places.showMyPlaces(userId, deps)
+      if (a === 'share') return [textMessage(TEXT.shareHint, locationQuickReply())]
+      return []
+    case 'start_nav':
+      return nav.startNavigation(userId, a, deps)
+    case 'pick_plan':
+      return nav.pickPlan(userId, a, Number(b), deps)
+    case 'change_place':
+      return places.askPlaceInput()
+    case 'pick_dest':
+      return places.pickDestination(userId, a, Number(b), deps)
+    case 'research':
+      return places.research(userId, deps)
+    case 'save_place':
+      return places.savePlace(userId, a, b, deps)
+    default:
+      return []
+  }
+}
+
+/**
+ * @param {object} event LINE webhook 事件
+ * @param {object} overrides 測試時替換 store、now、maas、geocode、realtime
+ * @returns {Promise<object[]>} 要回覆的訊息
+ */
+export async function handleEvent(event, overrides = {}) {
+  const deps = { ...defaultDeps, ...overrides }
+  const userId = event.source?.userId
+  if (!userId) return [] // 群組等沒有 userId 的來源不處理
+
+  if (event.type === 'postback') return onPostback(userId, event.postback.data, deps)
+  if (event.type !== 'message') return []
+
+  const m = event.message
+  if (m.type === 'text') return onText(userId, m.text, deps)
+  if (m.type === 'location') {
+    return nav.onLocation(userId, { lat: m.latitude, lon: m.longitude }, deps)
+  }
+  return []
+}

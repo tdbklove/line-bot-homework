@@ -1,8 +1,8 @@
 {
   "dependencies": {
+    "@line/bot-sdk": "^11.5.0",
     "axios": "^1.21.1",
-    "dotenv": "^18.0.10",
-    "linebot": "^1.6.1"
+    "dotenv": "^18.0.10"
   },
   "name": "line-bot-homework",
   "version": "1.0.0",
