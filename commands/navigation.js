@@ -62,6 +62,15 @@ async function plan(origin, dest, deps) {
   }
 }
 
+/**
+ * 在最後一則訊息加上「分享位置」快速按鈕（LINE 只顯示最後一則的快速按鈕）
+ * 導航中下車或走到下一站時，點一下就能看下一段，不用找選單
+ */
+const withShareButton = (messages) =>
+  messages.map((m, i) =>
+    i === messages.length - 1 ? { ...m, quickReply: locationQuickReply() } : m,
+  )
+
 /** 只需步行：目的地的位置 + 步行時間（交接文件 4.5、4.6） */
 const walkReply = (dest, minutes) => [
   locationMessage(dest.name, dest.address, dest.lat, dest.lon),
@@ -76,6 +85,10 @@ const walkReply = (dest, minutes) => [
  * TODO: 4.6 需要搭公車時，原文寫「捷運到站倒數」，目前以公車到站倒數處理（待決 #5）
  */
 export async function replyForPlan(plan, dest, deps = {}) {
+  return withShareButton(await firstSegmentReply(plan, dest, deps))
+}
+
+async function firstSegmentReply(plan, dest, deps) {
   const seg = plan.segments.find((s) => s.kind !== 'walk')
   if (!seg) return walkReply(dest, plan.totalMinutes)
   if (seg.kind === 'mrt') {
@@ -109,7 +122,7 @@ export async function onLocation(userId, origin, deps) {
       ...s,
       nav: { ...s.nav, stage: 'navigating', expiresAt: now() + ARRIVAL_MS },
     }))
-    return walkReply(nav.dest, walkMinutes)
+    return withShareButton(walkReply(nav.dest, walkMinutes))
   }
 
   let plans, noService

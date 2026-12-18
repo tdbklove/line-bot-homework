@@ -14,14 +14,37 @@ const STATE = { name: 'state', header: ['userId', 'state', 'updatedAt'] }
 const PLACES_TTL_MS = 60 * 1000
 const SLOTS = ['home', 'company', 'other']
 
+/**
+ * 整理環境變數中的私鑰，接受各種貼上方式：
+ *   前後多了引號（Render 等平台不會像 .env 一樣去掉引號）、換行寫成 \n 字元、
+ *   Windows 換行、換行被改成空白或整段變成一行
+ * 做法：取出 BEGIN 與 END 之間的 base64 內容，重新組成標準格式
+ * 格式不對時 Google 只會回「DECODER routines::unsupported」，很難看出原因
+ */
+const KEY_BEGIN = '-----BEGIN PRIVATE KEY-----'
+const KEY_END = '-----END PRIVATE KEY-----'
+
+export function normalizePrivateKey(raw) {
+  const text = raw.replace(/\\n/g, '\n')
+  const begin = text.indexOf(KEY_BEGIN)
+  const end = text.indexOf(KEY_END)
+  const body =
+    begin >= 0 && end > begin
+      ? text.slice(begin + KEY_BEGIN.length, end).replace(/[^A-Za-z0-9+/=]/g, '')
+      : ''
+  if (!body) {
+    throw new Error(`GOOGLE_PRIVATE_KEY 格式不正確：要從 ${KEY_BEGIN} 貼到 ${KEY_END}`)
+  }
+  return [KEY_BEGIN, ...body.match(/.{1,64}/g), KEY_END, ''].join('\n')
+}
+
 /** 用環境變數的服務帳戶建立 Sheets 用戶端 */
 export function createSheetsClient(env = process.env) {
   const { GOOGLE_SERVICE_ACCOUNT_EMAIL: email, GOOGLE_PRIVATE_KEY: key } = env
   if (!email || !key) throw new Error('缺少 GOOGLE_SERVICE_ACCOUNT_EMAIL 或 GOOGLE_PRIVATE_KEY')
   const jwt = new auth.JWT({
     email,
-    // 環境變數裡的換行通常寫成 \n 字元，要轉回真正的換行
-    key: key.replace(/\\n/g, '\n'),
+    key: normalizePrivateKey(key),
     scopes: ['https://www.googleapis.com/auth/spreadsheets'],
   })
   return sheetsApi({ version: 'v4', auth: jwt })
