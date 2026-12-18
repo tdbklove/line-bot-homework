@@ -6,7 +6,8 @@ dump/*
 db/users/
 # 原子寫入暫存檔
 *.tmp
-# 靜態資料與索引（npm run update-static 重新產生，檔案很大）
-db/
+# 靜態原始資料（npm run update-static 重新產生，檔案很大）；精簡索引 db/index/ 上傳給 Render 使用
+db/*
+!db/index/
 # 測試程式與測試資料（含測試地點座標，不上傳）
 test/

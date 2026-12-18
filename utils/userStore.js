@@ -5,6 +5,7 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { createSheetsStore } from './sheetsStore.js'
 
 const DEFAULT_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '../db/users')
 
@@ -62,4 +63,14 @@ export function createUserStore(dir = DEFAULT_DIR) {
 export const omit = (obj, key) => {
   const { [key]: _removed, ...rest } = obj // eslint-disable-line no-unused-vars
   return rest
+}
+
+/**
+ * 依環境變數選擇儲存位置
+ *   有 GOOGLE_SHEET_ID：Google Sheets（部署到 Render）
+ *   沒有：本機 db/users/ 的 JSON 檔（開發、測試）
+ */
+export function createDefaultStore(env = process.env) {
+  if (env.GOOGLE_SHEET_ID) return createSheetsStore({ spreadsheetId: env.GOOGLE_SHEET_ID })
+  return createUserStore()
 }

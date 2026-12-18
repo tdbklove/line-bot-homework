@@ -19,6 +19,15 @@ export const ARRIVAL_MS = 12 * 60 * 60 * 1000 // 4.7 12 小時沒有新位置視
 
 const newId = () => randomUUID().slice(0, 8)
 
+/**
+ * 存進導航狀態的方案只留選方案後用得到的部分：總時間與第一段大眾運輸
+ * （Google Sheets 一格最多 5 萬字，完整方案可能超過）
+ */
+export const slimPlan = (plan) => ({
+  totalMinutes: plan.totalMinutes,
+  segments: plan.segments.filter((s) => s.kind !== 'walk').slice(0, 1),
+})
+
 /** 目前有效的導航狀態，逾時回傳 null */
 const activeNav = (state, now) => (state.nav && state.nav.expiresAt > now ? state.nav : null)
 
@@ -117,7 +126,7 @@ export async function onLocation(userId, origin, deps) {
   if (nav.stage === 'navigating') {
     await store.updateState(userId, (s) => ({
       ...s,
-      nav: { ...s.nav, plans: plans.slice(0, 1), setId: newId(), expiresAt: now() + ARRIVAL_MS },
+      nav: { ...s.nav, plans: [slimPlan(plans[0])], setId: newId(), expiresAt: now() + ARRIVAL_MS },
     }))
     return replyForPlan(plans[0], nav.dest, deps)
   }
@@ -126,7 +135,13 @@ export async function onLocation(userId, origin, deps) {
   const setId = newId()
   await store.updateState(userId, (s) => ({
     ...s,
-    nav: { ...s.nav, stage: 'choosing', plans, setId, expiresAt: now() + ARRIVAL_MS },
+    nav: {
+      ...s.nav,
+      stage: 'choosing',
+      plans: plans.map(slimPlan),
+      setId,
+      expiresAt: now() + ARRIVAL_MS,
+    },
   }))
   return [
     flexMessage(

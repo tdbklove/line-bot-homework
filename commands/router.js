@@ -1,13 +1,13 @@
 // 事件分派：LINE 事件 → 對應的處理函式 → 回覆訊息陣列
 // TODO: LINE webhook 與狀態機的資料夾位置待決（待決 #9），目前放在 commands/
-import { createUserStore } from '../utils/userStore.js'
+import { createDefaultStore } from '../utils/userStore.js'
 import { TEXT, textMessage, locationQuickReply } from './messages.js'
 import * as places from './places.js'
 import * as nav from './navigation.js'
 import { buildGuideBubble } from '../templates/guide.js'
 import { flexMessage } from '../templates/flex.js'
 
-const defaultDeps = { store: createUserStore(), now: () => Date.now() }
+const defaultDeps = { store: createDefaultStore(), now: () => Date.now() }
 
 /** 圖文選單與文字指令 */
 const GO_WORDS = new Set(['go', '開始導航'])
