@@ -1,12 +1,20 @@
 // 導航（交接文件 3.3、4.2–4.7）
 //   選目的地 → 10 分鐘內分享位置 → 方案 carousel → 選方案 → 第一段的即時資訊
-//   導航中再次分享位置：依目前位置重新規劃，直接回覆當下最好方案的即時資訊
+//   導航中再次分享位置：照著選定的方案走（使用者決定，取代交接文件 4.6 的重新規劃）
+//     在方案某一段的上車站附近 → 回覆那一段的即時資訊（更新倒數、或下車後的下一段）
+//     不在方案的任何站附近 → 重新規劃並再給一次方案卡
 //   12 小時沒有再分享位置，視為已抵達並清除導航狀態
 import { randomUUID } from 'node:crypto'
 import maas from '../services/maas.js'
 import { planRoutes, estimateWalkMinutes, MAX_WALK_MINUTES } from '../utils/route.js'
+import { meters } from '../utils/distance.js'
 import { omit } from '../utils/userStore.js'
-import { getBusRealtime, getMrtRealtime, formatQueryTime } from '../utils/realtime.js'
+import {
+  getBusRealtime,
+  getMrtRealtime,
+  calibratePlans,
+  formatQueryTime,
+} from '../utils/realtime.js'
 import { buildSavedPlacesBubble, PLACE_SLOTS } from '../templates/places.js'
 import { buildPlanCarousel } from '../templates/plan.js'
 import { buildBusBubble } from '../templates/bus.js'
@@ -16,16 +24,18 @@ import { TEXT, textMessage, locationMessage, locationQuickReply } from './messag
 
 export const FIRST_LOCATION_MS = 10 * 60 * 1000 // 4.2 選目的地後 10 分鐘內要分享位置
 export const ARRIVAL_MS = 12 * 60 * 60 * 1000 // 4.7 12 小時沒有新位置視為已抵達
+// 離方案某一段的上車站多近，算是「在這一段」（捷運站座標是車站中心，出入口可能離 300 公尺以上）
+export const NEAR_STOP_METERS = 500
 
 const newId = () => randomUUID().slice(0, 8)
 
 /**
- * 存進導航狀態的方案只留選方案後用得到的部分：總時間與第一段大眾運輸
- * （Google Sheets 一格最多 5 萬字，完整方案可能超過）
+ * 存進導航狀態的方案只留導航用得到的部分：總時間與各段大眾運輸
+ * （步行段不需要；Google Sheets 一格最多 5 萬字）
  */
 export const slimPlan = (plan) => ({
   totalMinutes: plan.totalMinutes,
-  segments: plan.segments.filter((s) => s.kind !== 'walk').slice(0, 1),
+  segments: plan.segments.filter((s) => s.kind !== 'walk'),
 })
 
 /** 目前有效的導航狀態，逾時回傳 null */
@@ -56,10 +66,9 @@ export async function startNavigation(userId, slot, { store, now }) {
 
 async function plan(origin, dest, deps) {
   const result = await (deps.maas ?? maas)(origin, { lat: dest.lat, lon: dest.lon })
-  return {
-    noService: result.status === 'no_service',
-    plans: result.status === 'success' ? planRoutes(result.routes) : [],
-  }
+  if (result.status !== 'success') return { noService: result.status === 'no_service', plans: [] }
+  // 用即時到站校正第一段公車的等車時間，再重新排序
+  return { noService: false, plans: await calibratePlans(planRoutes(result.routes), deps.realtime) }
 }
 
 /**
@@ -78,30 +87,35 @@ const walkReply = (dest, minutes) => [
 ]
 
 /**
- * 4.5 / 4.6 依方案第一段回覆
- *   先搭公車：上車站牌的位置 + 公車到站卡
- *   先搭捷運：捷運到站卡
- *   只需步行：目的地的位置
+ * 4.5 / 4.6 回覆某一段的即時資訊
+ *   搭公車：上車站牌的位置 + 公車到站卡
+ *   搭捷運：捷運到站卡
  * TODO: 4.6 需要搭公車時，原文寫「捷運到站倒數」，目前以公車到站倒數處理（待決 #5）
  */
-export async function replyForPlan(plan, dest, deps = {}) {
-  return withShareButton(await firstSegmentReply(plan, dest, deps))
-}
-
-async function firstSegmentReply(plan, dest, deps) {
-  const seg = plan.segments.find((s) => s.kind !== 'walk')
-  if (!seg) return walkReply(dest, plan.totalMinutes)
+export async function replyForSegment(seg, deps = {}) {
   if (seg.kind === 'mrt') {
     const data = await getMrtRealtime(seg, deps.realtime)
-    return [flexMessage(`${data.lineName} 到站資訊`, buildMrtBubble(data))]
+    return withShareButton([flexMessage(`${data.lineName} 到站資訊`, buildMrtBubble(data))])
   }
   const data = await getBusRealtime(seg, deps.realtime)
-  return [
+  return withShareButton([
     ...(seg.board.lat != null
       ? [locationMessage(seg.board.name, '公車站牌', seg.board.lat, seg.board.lon)]
       : []),
     flexMessage(`${data.stopName} 公車到站資訊`, buildBusBubble(data)),
-  ]
+  ])
+}
+
+/**
+ * 目前位置在方案的哪一段：從目前這一段開始往後找，第一個上車站在附近的
+ * （還在等車 → 同一段；下車走到轉乘站 → 下一段）
+ */
+export function findSegmentNear(segments, origin, from = 0) {
+  for (let i = from; i < segments.length; i++) {
+    const { lat, lon } = segments[i].board
+    if (lat != null && meters(origin.lat, origin.lon, lat, lon) <= NEAR_STOP_METERS) return i
+  }
+  return -1
 }
 
 /** 收到位置訊息 */
@@ -125,6 +139,20 @@ export async function onLocation(userId, origin, deps) {
     return withShareButton(walkReply(nav.dest, walkMinutes))
   }
 
+  // 4.6 已選過方案：照著方案走，回覆目前所在那一段的即時資訊
+  let intro = null
+  if (nav.stage === 'navigating' && nav.plan) {
+    const i = findSegmentNear(nav.plan.segments, origin, nav.segIndex ?? 0)
+    if (i >= 0) {
+      await store.updateState(userId, (s) => ({
+        ...s,
+        nav: { ...s.nav, segIndex: i, expiresAt: now() + ARRIVAL_MS },
+      }))
+      return replyForSegment(nav.plan.segments[i], deps)
+    }
+    intro = TEXT.offPlan // 不在方案的任何站附近，重新規劃
+  }
+
   let plans, noService
   try {
     ;({ plans, noService } = await plan(origin, nav.dest, deps))
@@ -135,28 +163,21 @@ export async function onLocation(userId, origin, deps) {
   if (noService) return [textMessage(TEXT.noService)]
   if (plans.length === 0) return [textMessage(TEXT.noRoute)]
 
-  // 4.6 已選過方案：直接回覆當下最好的方案，不用重新選
-  if (nav.stage === 'navigating') {
-    await store.updateState(userId, (s) => ({
-      ...s,
-      nav: { ...s.nav, plans: [slimPlan(plans[0])], setId: newId(), expiresAt: now() + ARRIVAL_MS },
-    }))
-    return replyForPlan(plans[0], nav.dest, deps)
-  }
-
-  // 4.4 第一次分享位置（或還沒選方案）：回覆方案 carousel
+  // 4.4 第一次分享位置、還沒選方案、或偏離原方案：回覆方案 carousel
   const setId = newId()
   await store.updateState(userId, (s) => ({
     ...s,
     nav: {
       ...s.nav,
       stage: 'choosing',
+      plan: null,
       plans: plans.map(slimPlan),
       setId,
       expiresAt: now() + ARRIVAL_MS,
     },
   }))
   return [
+    ...(intro ? [textMessage(intro)] : []),
     flexMessage(
       `前往 ${nav.dest.name} 的方案`,
       buildPlanCarousel(plans, {
@@ -175,6 +196,13 @@ export async function pickPlan(userId, setId, n, deps) {
   const chosen = nav?.setId === setId ? nav.plans?.[n - 1] : null
   if (!chosen) return [textMessage(TEXT.expired)]
 
-  await store.updateState(userId, (s) => ({ ...s, nav: { ...s.nav, stage: 'navigating' } }))
-  return replyForPlan(chosen, nav.dest, deps)
+  // 記住選定的方案，之後再分享位置都照這個方案走；同一組方案卡可以改選其他方案
+  await store.updateState(userId, (s) => ({
+    ...s,
+    nav: { ...s.nav, stage: 'navigating', plan: chosen, segIndex: 0 },
+  }))
+  const seg = chosen.segments[0]
+  return seg
+    ? replyForSegment(seg, deps)
+    : withShareButton(walkReply(nav.dest, chosen.totalMinutes))
 }

@@ -9,6 +9,7 @@ import {
   mrtHops,
   getMrtLineNeighbors,
 } from './staticData.js'
+import { sortPlans } from './route.js'
 
 export const NO_INFO = '無資訊'
 const UPSTREAM_STATIONS = 2 // 捷運時間線卡：上車站之前再顯示幾站
@@ -46,40 +47,29 @@ export function busStatusText(stopStatus, estimateSeconds) {
 const busOrder = (b) =>
   b.stopStatus === 0 && b.estimateSeconds != null ? b.estimateSeconds : Infinity
 
-/**
- * 公車段的到站資訊（4.5 方案先搭公車）
- * @param {object} seg utils/route.js 方案中的公車段（需要 busOptions）
- * @param {{fetchEta?: Function}} deps 測試時可替換 API 呼叫
- * @returns {Promise<{stopName, queryTime, buses: Array<{route, destination, stopStatus, estimateSeconds, text}>, error: boolean}>}
- *   API 異常時 error = true，所有班次顯示「無資訊」，不中斷回覆
- */
-export async function getBusRealtime(seg, { fetchEta = fetchBusEta } = {}) {
+/** 公車段可搭的路線；同路線、同站牌、同方向只留一筆（例如兩條同名的 905 共用站牌） */
+function busOptionsOf(seg) {
   const all = seg.busOptions?.length
     ? seg.busOptions
     : // TDX 站牌比對不到時，只能列出 MaaS 的路線名稱，沒有即時資料
       seg.routes.map((routeName) => ({ routeName, destination: '', boardUID: null }))
-
-  // 不同子路線可能同名且共用站牌（例如兩條 905），同路線、同站牌、同方向只留一筆
   const seen = new Set()
-  const options = all.filter((o) => {
+  return all.filter((o) => {
     const key = `${o.routeName}|${o.boardUID}|${o.direction}`
     if (seen.has(key)) return false
     seen.add(key)
     return true
   })
+}
 
-  let rows = []
-  let error = false
-  const uids = options.map((o) => o.boardUID).filter(Boolean)
-  if (uids.length > 0) {
-    try {
-      rows = await fetchEta(uids)
-    } catch {
-      error = true
-    }
-  }
+const boardUIDsOf = (seg) =>
+  busOptionsOf(seg)
+    .map((o) => o.boardUID)
+    .filter(Boolean)
 
-  const buses = options.map((o) => {
+/** 把 TDX 到站資料對到公車段的每條路線，依到站時間排序 */
+function busesFromRows(seg, rows) {
+  const buses = busOptionsOf(seg).map((o) => {
     // 同站牌、同路線、同方向的那一筆；找不到就是無資訊
     const row = rows.find(
       (r) =>
@@ -98,10 +88,115 @@ export async function getBusRealtime(seg, { fetchEta = fetchBusEta } = {}) {
       text: row ? busStatusText(stopStatus, estimateSeconds) : NO_INFO,
     }
   })
-
   // TODO: 同路線不同公車要列出全部，還是只列前幾班（待決 #4），目前全部列出
-  buses.sort((a, b) => busOrder(a) - busOrder(b))
-  return { stopName: seg.board.name, queryTime: formatQueryTime(), buses, error }
+  return buses.sort((a, b) => busOrder(a) - busOrder(b))
+}
+
+/**
+ * 公車段的到站資訊（4.5 方案先搭公車）
+ * @param {object} seg utils/route.js 方案中的公車段（需要 busOptions）
+ * @param {{fetchEta?: Function}} deps 測試時可替換 API 呼叫
+ * @returns {Promise<{stopName, queryTime, buses: Array<{route, destination, stopStatus, estimateSeconds, text}>, error: boolean}>}
+ *   API 異常時 error = true，所有班次顯示「無資訊」，不中斷回覆
+ */
+export async function getBusRealtime(seg, { fetchEta = fetchBusEta } = {}) {
+  let rows = []
+  let error = false
+  const uids = boardUIDsOf(seg)
+  if (uids.length > 0) {
+    try {
+      rows = await fetchEta(uids)
+    } catch {
+      error = true
+    }
+  }
+  return {
+    stopName: seg.board.name,
+    queryTime: formatQueryTime(),
+    buses: busesFromRows(seg, rows),
+    error,
+  }
+}
+
+// ---------- 方案校正 ----------
+
+// 第一段公車全部是這些狀態時，方案目前搭不到（2 交管不停靠、3 末班已過、4 今日未營運）
+const NO_SERVICE_STATUS = new Set([2, 3, 4])
+
+/**
+ * 下一班車：有預估時間的班次中最快的一班（未發車但已有預估時間的也算）
+ * @returns {{route, seconds, departed: boolean} | null}
+ */
+function nextBusOf(buses) {
+  const timed = buses
+    .filter((b) => (b.stopStatus === 0 || b.stopStatus === 1) && b.estimateSeconds != null)
+    .sort((a, b) => a.estimateSeconds - b.estimateSeconds)
+  if (!timed.length) return null
+  return {
+    route: timed[0].route,
+    seconds: timed[0].estimateSeconds,
+    departed: timed[0].stopStatus === 0,
+  }
+}
+
+/** 方案卡上第一段公車的即時狀態文字 */
+function nextBusText(buses, next) {
+  if (next) {
+    const min = Math.floor(next.seconds / 60)
+    const when = min < 1 ? '進站中' : `約 ${min} 分到站`
+    return `下一班：${next.route} ${next.departed ? when : `未發車，${when}`}`
+  }
+  if (buses.length && buses.every((b) => b.stopStatus === 1)) return '下一班：未發車'
+  return '下一班：無即時資訊'
+}
+
+/**
+ * 用即時到站資料校正方案（MaaS 的等車時間來自時刻表估算，可能和實際差很多）
+ *   第一段大眾運輸是公車的方案：查詢上車站牌的即時到站，
+ *   等車時間改為「下一班到站時間 − 走到站牌的時間」，重新計算總時間並重新排序；
+ *   第一段公車全部已收班、未營運、不停靠的方案，有其他方案時拿掉
+ * 只顯示倒數、不判斷趕不趕得上（交接文件核心原則）；查詢失敗時維持 MaaS 的估算
+ * @returns {Promise<object[]>} 校正後的方案（會修改傳入的方案物件）
+ */
+export async function calibratePlans(plans, { fetchEta = fetchBusEta } = {}) {
+  const firstBus = (p) => {
+    const seg = p.segments.find((s) => s.kind !== 'walk')
+    return seg?.kind === 'bus' ? seg : null
+  }
+  const uids = [...new Set(plans.flatMap((p) => (firstBus(p) ? boardUIDsOf(firstBus(p)) : [])))]
+  if (!uids.length) return plans
+
+  let rows
+  try {
+    rows = await fetchEta(uids) // 同縣市合併成一次查詢
+  } catch {
+    return plans
+  }
+
+  const usable = []
+  const noService = []
+  for (const plan of plans) {
+    const seg = firstBus(plan)
+    if (!seg) {
+      usable.push(plan)
+      continue
+    }
+    const buses = busesFromRows(seg, rows)
+    const next = nextBusOf(buses)
+    seg.nextBus = nextBusText(buses, next)
+    if (next) {
+      const walkBefore = plan.segments
+        .slice(0, plan.segments.indexOf(seg))
+        .reduce((sum, s) => sum + (s.kind === 'walk' ? s.minutes : 0), 0)
+      const wait = Math.max(0, Math.ceil(next.seconds / 60) - walkBefore)
+      plan.totalMinutes += wait - (seg.waitMinutes ?? 0)
+      seg.waitMinutes = wait
+    }
+    const ended = buses.length > 0 && buses.every((b) => NO_SERVICE_STATUS.has(b.stopStatus))
+    ;(ended ? noService : usable).push(plan)
+  }
+
+  return sortPlans(usable.length ? usable : noService)
 }
 
 // ---------- 捷運 ----------

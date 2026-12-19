@@ -31,9 +31,17 @@ function describe(seg, { isTransfer, destName }) {
     return [
       `${prefix}${routeNames(seg.routes)}`,
       `${seg.board.name} 上車 → ${seg.alight.name} 下車・${seg.stopCount} 站`,
+      // 第一段公車的即時狀態（utils/realtime.js calibratePlans）
+      ...(seg.nextBus ? [seg.nextBus] : []),
     ]
   }
   return [`${prefix}${seg.lineName}`, `${seg.board.name} → ${seg.alight.name}・${seg.stations} 站`]
+}
+
+// 第一行（路線）深色、即時狀態紅色、其他灰色
+const lineColor = (line, i, count) => {
+  if (line.startsWith('下一班：')) return COLORS.alert
+  return i === 0 && count > 1 ? COLORS.text : COLORS.sub
 }
 
 const segmentRow = (seg, lines) => ({
@@ -50,7 +58,7 @@ const segmentRow = (seg, lines) => ({
         text(line, {
           size: 'sm',
           weight: i === 0 && lines.length > 1 ? 'bold' : 'regular',
-          color: i === 0 && lines.length > 1 ? COLORS.text : COLORS.sub,
+          color: lineColor(line, i, lines.length),
           wrap: true,
         }),
       ),

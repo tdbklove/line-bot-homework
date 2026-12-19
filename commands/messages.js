@@ -20,6 +20,7 @@ export const TEXT = {
   pickDestFirst: '要去哪裡呢？請先選擇目的地。',
   routeFailed: '路線規劃服務暫時無法使用，請稍後再分享一次位置。',
   noService: '目前沒有可搭乘的大眾運輸，可能已過末班車或還沒發車，請在營運時間再分享位置。',
+  offPlan: '目前不在原方案的站牌或車站附近，已依現在的位置重新規劃：',
   noRoute: '找不到大眾運輸路線，請確認目的地或稍後再試。',
   walkOnly: (name, minutes) =>
     minutes ? `步行約 ${minutes} 分鐘即可抵達「${name}」。` : `步行即可抵達「${name}」。`,

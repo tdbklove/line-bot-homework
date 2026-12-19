@@ -293,14 +293,27 @@ export function filterAndSort(plans) {
     list = ok
   }
 
-  // 轉乘數由少到多，相同時總時間由短到長（步行較長的排最後）
-  list.sort(
-    (a, b) =>
-      Number(a.longWalk) - Number(b.longWalk) ||
-      a.transfers - b.transfers ||
-      a.totalMinutes - b.totalMinutes,
-  )
+  return list.sort(comparePlans)
+}
 
+// 轉乘數由少到多，相同時總時間由短到長（步行較長的排最後）
+const comparePlans = (a, b) =>
+  Number(a.longWalk) - Number(b.longWalk) ||
+  a.transfers - b.transfers ||
+  a.totalMinutes - b.totalMinutes
+
+/**
+ * 重新排序（即時資料校正總時間後使用）
+ * 5.5 捷運最少站數方案維持排在對應的 MaaS 方案前面
+ */
+export function sortPlans(plans) {
+  const list = [...plans].sort(comparePlans)
+  const alt = list.find((p) => p.replaces)
+  const source = alt && list.find((p) => p.key === alt.replaces)
+  if (source) {
+    list.splice(list.indexOf(alt), 1)
+    list.splice(list.indexOf(source), 0, alt)
+  }
   return list
 }
 
