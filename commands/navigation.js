@@ -26,6 +26,11 @@ export const FIRST_LOCATION_MS = 10 * 60 * 1000 // 4.2 選目的地後 10 分鐘
 export const ARRIVAL_MS = 12 * 60 * 60 * 1000 // 4.7 12 小時沒有新位置視為已抵達
 // 離方案某一段的上車站多近，算是「在這一段」（捷運站座標是車站中心，出入口可能離 300 公尺以上）
 export const NEAR_STOP_METERS = 500
+// 離公車站牌這麼近就算已經在站牌，不用再傳站牌位置（GPS 誤差、站牌在對面或路口另一邊）
+export const AT_STOP_METERS = 100
+
+const distanceTo = (origin, place) =>
+  place?.lat != null ? meters(origin.lat, origin.lon, place.lat, place.lon) : Infinity
 
 const newId = () => randomUUID().slice(0, 8)
 
@@ -92,14 +97,15 @@ const walkReply = (dest, minutes) => [
  *   搭捷運：捷運到站卡
  * TODO: 4.6 需要搭公車時，原文寫「捷運到站倒數」，目前以公車到站倒數處理（待決 #5）
  */
-export async function replyForSegment(seg, deps = {}) {
+export async function replyForSegment(seg, deps = {}, { atStop = false } = {}) {
   if (seg.kind === 'mrt') {
     const data = await getMrtRealtime(seg, deps.realtime)
     return withShareButton([flexMessage(`${data.lineName} 到站資訊`, buildMrtBubble(data))])
   }
   const data = await getBusRealtime(seg, deps.realtime)
   return withShareButton([
-    ...(seg.board.lat != null
+    // 已經在站牌的人只需要倒數，找不到站牌的人才需要站牌位置
+    ...(seg.board.lat != null && !atStop
       ? [locationMessage(seg.board.name, '公車站牌', seg.board.lat, seg.board.lon)]
       : []),
     flexMessage(`${data.stopName} 公車到站資訊`, buildBusBubble(data)),
@@ -113,7 +119,7 @@ export async function replyForSegment(seg, deps = {}) {
 export function findSegmentNear(segments, origin, from = 0) {
   for (let i = from; i < segments.length; i++) {
     const { lat, lon } = segments[i].board
-    if (lat != null && meters(origin.lat, origin.lon, lat, lon) <= NEAR_STOP_METERS) return i
+    if (lat != null && distanceTo(origin, { lat, lon }) <= NEAR_STOP_METERS) return i
   }
   return -1
 }
@@ -148,7 +154,8 @@ export async function onLocation(userId, origin, deps) {
         ...s,
         nav: { ...s.nav, segIndex: i, expiresAt: now() + ARRIVAL_MS },
       }))
-      return replyForSegment(nav.plan.segments[i], deps)
+      const seg = nav.plan.segments[i]
+      return replyForSegment(seg, deps, { atStop: distanceTo(origin, seg.board) <= AT_STOP_METERS })
     }
     intro = TEXT.offPlan // 不在方案的任何站附近，重新規劃
   }
@@ -171,7 +178,11 @@ export async function onLocation(userId, origin, deps) {
       ...s.nav,
       stage: 'choosing',
       plan: null,
-      plans: plans.map(slimPlan),
+      // 不儲存使用者的座標，只記住是否已經在各方案第一段的上車站
+      plans: plans.map((p) => {
+        const slim = slimPlan(p)
+        return { ...slim, atStop: distanceTo(origin, slim.segments[0]?.board) <= AT_STOP_METERS }
+      }),
       setId,
       expiresAt: now() + ARRIVAL_MS,
     },
@@ -203,6 +214,6 @@ export async function pickPlan(userId, setId, n, deps) {
   }))
   const seg = chosen.segments[0]
   return seg
-    ? replyForSegment(seg, deps)
+    ? replyForSegment(seg, deps, { atStop: chosen.atStop })
     : withShareButton(walkReply(nav.dest, chosen.totalMinutes))
 }
