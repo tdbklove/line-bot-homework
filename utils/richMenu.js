@@ -1,7 +1,7 @@
 // 建立圖文選單（交接文件 3.1，三分割）並設為預設選單
 // 注意：目前圖文選單改在 LINE 官方帳號管理後台設定（開始導航、我的地點為「文字」，分享位置為「連結」），
 //       這支程式保留備用。用程式建立的選單會蓋過後台的選單，兩者不要混用
-// 執行：node utils/richMenu.js <圖片路徑>
+// 執行：node utils/richMenu.js <圖片路徑>（選單圖片：assets/richmenu.png）
 // 圖片：2500 × 843 像素，PNG 或 JPEG，1 MB 以下，由左到右為「開始導航｜我的地點｜分享位置」
 // 預覽設定（不呼叫 API）：node utils/richMenu.js --dry-run
 import 'dotenv/config'
