@@ -323,11 +323,16 @@ export function boardMinutes(plan) {
   return walk
 }
 
+/** 第一段公車是否有即時預估到站時間（utils/realtime.js calibratePlans 設定） */
+const hasBoardTime = (plan) => plan.segments.find((s) => s.kind !== 'walk')?.realtime === true
+
 /**
  * 方案排序（使用者決定）
  *   1. 步行較長的排最後
  *   2. 總時間差 20 分鐘以上：快的排前面，不管轉乘次數
  *   3. 總時間差不多（以最快者為準，20 分鐘以內為一組）：最快上車的在前，再來轉乘少的在前
+ *      只有用即時到站校正過的公車才知道多久能上車；MaaS 的第一段等車一律是 0
+ *      （它把出發時間排在公車來之前），沒有即時預估時間的方案排在有預估時間的後面
  */
 function orderPlans(plans) {
   const byTime = [...plans].sort((a, b) => a.totalMinutes - b.totalMinutes)
@@ -338,12 +343,16 @@ function orderPlans(plans) {
       const limit = rest[0].totalMinutes + SIMILAR_TIME_MINUTES
       const group = rest.filter((p) => p.totalMinutes < limit)
       rest = rest.filter((p) => p.totalMinutes >= limit)
-      group.sort(
-        (a, b) =>
-          boardMinutes(a) - boardMinutes(b) ||
+      group.sort((a, b) => {
+        const ka = hasBoardTime(a)
+        const kb = hasBoardTime(b)
+        if (ka !== kb) return ka ? -1 : 1
+        return (
+          (ka ? boardMinutes(a) - boardMinutes(b) : 0) ||
           a.transfers - b.transfers ||
-          a.totalMinutes - b.totalMinutes,
-      )
+          a.totalMinutes - b.totalMinutes
+        )
+      })
       result.push(...group)
     }
   }

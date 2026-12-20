@@ -120,6 +120,9 @@ export async function getBusRealtime(seg, { fetchEta = fetchBusEta } = {}) {
 
 // ---------- 方案校正 ----------
 
+// 第一段公車未發車、又沒有預估時間時，等車時間先以 15 分鐘估算（使用者決定）
+export const NOT_DEPARTED_WAIT_MINUTES = 15
+
 // 第一段公車全部是這些狀態時，方案目前搭不到（2 交管不停靠、3 末班已過、4 今日未營運）
 const NO_SERVICE_STATUS = new Set([2, 3, 4])
 
@@ -139,6 +142,9 @@ function nextBusOf(buses) {
   }
 }
 
+/** 沒有任何班次有預估時間，但至少一條路線是未發車 */
+const isNotDeparted = (buses) => buses.some((b) => b.stopStatus === 1)
+
 /** 方案卡上第一段公車的即時狀態文字 */
 function nextBusText(buses, next) {
   if (next) {
@@ -146,8 +152,14 @@ function nextBusText(buses, next) {
     const when = min < 1 ? '進站中' : `約 ${min} 分到站`
     return `下一班：${next.route} ${next.departed ? when : `未發車，${when}`}`
   }
-  if (buses.length && buses.every((b) => b.stopStatus === 1)) return '下一班：未發車'
+  if (isNotDeparted(buses)) return `下一班：未發車（等車約 ${NOT_DEPARTED_WAIT_MINUTES} 分，估計）`
   return '下一班：無即時資訊'
+}
+
+/** 改寫第一段的等車時間，總時間跟著調整 */
+function setWait(plan, seg, wait) {
+  plan.totalMinutes += wait - (seg.waitMinutes ?? 0)
+  seg.waitMinutes = wait
 }
 
 /**
@@ -188,9 +200,11 @@ export async function calibratePlans(plans, { fetchEta = fetchBusEta } = {}, dro
       const walkBefore = plan.segments
         .slice(0, plan.segments.indexOf(seg))
         .reduce((sum, s) => sum + (s.kind === 'walk' ? s.minutes : 0), 0)
-      const wait = Math.max(0, Math.ceil(next.seconds / 60) - walkBefore)
-      plan.totalMinutes += wait - (seg.waitMinutes ?? 0)
-      seg.waitMinutes = wait
+      setWait(plan, seg, Math.max(0, Math.ceil(next.seconds / 60) - walkBefore))
+      seg.realtime = true
+    } else if (isNotDeparted(buses)) {
+      // MaaS 的第一段等車一律是 0，未發車時總時間會算得太短
+      setWait(plan, seg, NOT_DEPARTED_WAIT_MINUTES)
     }
     const ended = buses.length > 0 && buses.every((b) => NO_SERVICE_STATUS.has(b.stopStatus))
     ;(ended ? noService : usable).push(plan)
