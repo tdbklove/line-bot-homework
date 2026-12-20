@@ -21,6 +21,8 @@ export const TEXT = {
   routeFailed: '路線規劃服務暫時無法使用，請稍後再分享一次位置。',
   noService: '目前沒有可搭乘的大眾運輸，可能已過末班車或還沒發車，請在營運時間再分享位置。',
   offPlan: '目前不在原方案的站牌或車站附近，已依現在的位置重新規劃：',
+  unsupported:
+    '目前只看得懂文字和位置訊息，無法讀取圖片、貼圖、影片、語音或檔案。\n要設定地點請輸入地點名稱或地址；要導航請分享目前位置。',
   noRoute: '找不到大眾運輸路線，請確認目的地或稍後再試。',
   walkOnly: (name, minutes) =>
     minutes ? `步行約 ${minutes} 分鐘即可抵達「${name}」。` : `步行即可抵達「${name}」。`,
@@ -32,6 +34,22 @@ export const locationQuickReply = () => ({
 })
 
 /** 快速回覆：選擇要存到哪個欄位 */
+/** 到站卡下方的按鈕：等車時更新倒數，轉乘時分享位置看下一段 */
+export const realtimeQuickReply = () => ({
+  items: [
+    {
+      type: 'action',
+      action: {
+        type: 'postback',
+        label: '更新到站時間',
+        data: 'refresh',
+        displayText: '更新到站時間',
+      },
+    },
+    ...locationQuickReply().items,
+  ],
+})
+
 export const slotQuickReply = (pendingId) => ({
   items: [
     ...PLACE_SLOTS.map((s) => ({

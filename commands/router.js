@@ -39,6 +39,8 @@ async function onPostback(userId, data, deps) {
       return nav.startNavigation(userId, a, deps)
     case 'pick_plan':
       return nav.pickPlan(userId, a, Number(b), deps)
+    case 'refresh':
+      return nav.refreshRealtime(userId, deps)
     case 'change_place':
       return places.askPlaceInput()
     case 'pick_dest':
@@ -72,5 +74,6 @@ export async function handleEvent(event, overrides = {}) {
   if (m.type === 'location') {
     return nav.onLocation(userId, { lat: m.latitude, lon: m.longitude }, deps)
   }
-  return []
+  // 圖片、貼圖、影片、語音、檔案等：提示只支援文字與位置
+  return [textMessage(TEXT.unsupported, locationQuickReply())]
 }

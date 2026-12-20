@@ -21,7 +21,13 @@ import { buildPlanCarousel } from '../templates/plan.js'
 import { buildBusBubble } from '../templates/bus.js'
 import { buildMrtBubble } from '../templates/mrt.js'
 import { flexMessage, carousel } from '../templates/flex.js'
-import { TEXT, textMessage, locationMessage, locationQuickReply } from './messages.js'
+import {
+  TEXT,
+  textMessage,
+  locationMessage,
+  locationQuickReply,
+  realtimeQuickReply,
+} from './messages.js'
 
 export const FIRST_LOCATION_MS = 10 * 60 * 1000 // 4.2 選目的地後 10 分鐘內要分享位置
 export const ARRIVAL_MS = 12 * 60 * 60 * 1000 // 4.7 12 小時沒有新位置視為已抵達
@@ -97,10 +103,11 @@ function logPlans(dest, count, plans, dropped) {
  * 在最後一則訊息加上「分享位置」快速按鈕（LINE 只顯示最後一則的快速按鈕）
  * 導航中下車或走到下一站時，點一下就能看下一段，不用找選單
  */
-const withShareButton = (messages) =>
-  messages.map((m, i) =>
-    i === messages.length - 1 ? { ...m, quickReply: locationQuickReply() } : m,
-  )
+const withQuickReply = (messages, quickReply) =>
+  messages.map((m, i) => (i === messages.length - 1 ? { ...m, quickReply } : m))
+const withShareButton = (messages) => withQuickReply(messages, locationQuickReply())
+// 到站卡：「更新到站時間」＋「分享位置」
+const withRealtimeButtons = (messages) => withQuickReply(messages, realtimeQuickReply())
 
 /** 只需步行：目的地的位置 + 步行時間（交接文件 4.5、4.6） */
 const walkReply = (dest, minutes) => [
@@ -117,7 +124,7 @@ const walkReply = (dest, minutes) => [
 export async function replyForSegment(seg, deps = {}, { atStop = false, others = [] } = {}) {
   if (seg.kind === 'mrt') {
     const data = await getMrtRealtime(seg, deps.realtime)
-    return withShareButton([flexMessage(`${data.lineName} 到站資訊`, buildMrtBubble(data))])
+    return withRealtimeButtons([flexMessage(`${data.lineName} 到站資訊`, buildMrtBubble(data))])
   }
   // 其他方案的第一段公車也一起查（錯過公車時可以改搭），同一次 API 呼叫
   const [data, ...rest] = await getBusRealtimeMany(
@@ -134,7 +141,7 @@ export async function replyForSegment(seg, deps = {}, { atStop = false, others =
         ...extra.map((x) => buildBusBubble(x.data, `方案 ${x.no}`)),
       ])
     : buildBusBubble(data)
-  return withShareButton([
+  return withRealtimeButtons([
     // 已經在站牌的人只需要倒數，找不到站牌的人才需要站牌位置
     ...(seg.board.lat != null && !atStop
       ? [locationMessage(seg.board.name, '公車站牌', seg.board.lat, seg.board.lon)]
@@ -273,4 +280,26 @@ export async function pickPlan(userId, setId, n, deps) {
         others: otherFirstBuses(nav, n),
       })
     : withShareButton(walkReply(nav.dest, chosen.totalMinutes))
+}
+
+/**
+ * 到站卡的「更新到站時間」：refresh
+ * 不需要位置，重新查詢目前這一段的即時資訊（還在第一段時，其他方案的公車也一起更新）
+ * 不再傳站牌位置（第一次回覆時已經傳過）
+ */
+export async function refreshRealtime(userId, deps) {
+  const { store, now } = deps
+  const nav = activeNav(await store.getState(userId), now())
+  const i = nav?.segIndex ?? 0
+  const seg = nav?.stage === 'navigating' ? nav.plan?.segments[i] : null
+  if (!seg) return [textMessage(TEXT.expired)]
+
+  await store.updateState(userId, (s) => ({
+    ...s,
+    nav: { ...s.nav, expiresAt: now() + ARRIVAL_MS },
+  }))
+  return replyForSegment({ ...seg, planNo: nav.planNo }, deps, {
+    atStop: true,
+    others: i === 0 && nav.planNo ? otherFirstBuses(nav, nav.planNo) : [],
+  })
 }
