@@ -16,6 +16,8 @@ import {
 
 export const MAX_PLANS = 3
 export const MAX_BUS_SEGMENTS = 2 // 5.3 公車最多 2 段
+export const MANY_BUS_FASTER_MINUTES = 30 // 5.3 公車超過 2 段，但比其他方案快 30 分鐘以上時保留（使用者決定）
+export const SIMILAR_TIME_MINUTES = 20 // 排序：總時間差 20 分鐘以內視為差不多（使用者決定）
 export const LONG_WALK_EXTRA_MINUTES = 15 // 5.4 步行比最短者多 15 分鐘以上剔除
 export const MAX_EXTRA_MRT_TRANSFERS = 1 // 5.5 替代路線最多比 MaaS 多轉乘 1 次
 export const MAX_WALK_MINUTES = 10 // 5.7 步行 ≤ 10 分鐘視為可走路
@@ -277,10 +279,24 @@ const stationPlace = (id) => {
 /**
  * 5.3 公車段數 ≤ 2；5.4 步行剔除與排序（尚未截取前 3 個）
  */
-export function filterAndSort(plans) {
-  // 5.3：超過 2 段公車的剔除，除非沒有其他方案
-  let list = plans.filter((p) => p.busCount <= MAX_BUS_SEGMENTS)
-  if (list.length === 0) list = [...plans]
+/**
+ * 5.3、5.4 剔除方案並排序
+ * @param {object[]} plans
+ * @param {Array<{plan, reason}>} [dropped] 收集被剔除的方案與原因（記錄用）
+ */
+export function filterAndSort(plans, dropped = []) {
+  // 5.3：超過 2 段公車的剔除；比 2 段以內最快的方案快 30 分鐘以上，或沒有其他方案時保留
+  const fastestFew = Math.min(
+    ...plans.filter((p) => p.busCount <= MAX_BUS_SEGMENTS).map((p) => p.totalMinutes),
+  )
+  let list = []
+  for (const p of plans) {
+    if (p.busCount <= MAX_BUS_SEGMENTS || fastestFew - p.totalMinutes >= MANY_BUS_FASTER_MINUTES) {
+      list.push(p)
+    } else {
+      dropped.push({ plan: p, reason: `公車 ${p.busCount} 段` })
+    }
+  }
 
   // 5.4：步行比最短者多 15 分鐘以上剔除；剔除後只剩一個時補回並標示「步行較長」
   const minWalk = Math.min(...list.map((p) => p.walkMinutes))
@@ -290,24 +306,56 @@ export function filterAndSort(plans) {
     for (const p of long) p.longWalk = true
     list = [...ok, ...long]
   } else {
+    for (const p of long) dropped.push({ plan: p, reason: `步行 ${p.walkMinutes} 分` })
     list = ok
   }
 
-  return list.sort(comparePlans)
+  return orderPlans(list)
 }
 
-// 轉乘數由少到多，相同時總時間由短到長（步行較長的排最後）
-const comparePlans = (a, b) =>
-  Number(a.longWalk) - Number(b.longWalk) ||
-  a.transfers - b.transfers ||
-  a.totalMinutes - b.totalMinutes
+/** 從出發到坐上第一班車的時間：前面的步行 + 等車（即時校正後即為下一班車到站時間） */
+export function boardMinutes(plan) {
+  let walk = 0
+  for (const s of plan.segments) {
+    if (s.kind === 'walk') walk += s.minutes
+    else return walk + (s.waitMinutes ?? 0)
+  }
+  return walk
+}
+
+/**
+ * 方案排序（使用者決定）
+ *   1. 步行較長的排最後
+ *   2. 總時間差 20 分鐘以上：快的排前面，不管轉乘次數
+ *   3. 總時間差不多（以最快者為準，20 分鐘以內為一組）：最快上車的在前，再來轉乘少的在前
+ */
+function orderPlans(plans) {
+  const byTime = [...plans].sort((a, b) => a.totalMinutes - b.totalMinutes)
+  const result = []
+  for (const longWalk of [false, true]) {
+    let rest = byTime.filter((p) => Boolean(p.longWalk) === longWalk)
+    while (rest.length) {
+      const limit = rest[0].totalMinutes + SIMILAR_TIME_MINUTES
+      const group = rest.filter((p) => p.totalMinutes < limit)
+      rest = rest.filter((p) => p.totalMinutes >= limit)
+      group.sort(
+        (a, b) =>
+          boardMinutes(a) - boardMinutes(b) ||
+          a.transfers - b.transfers ||
+          a.totalMinutes - b.totalMinutes,
+      )
+      result.push(...group)
+    }
+  }
+  return result
+}
 
 /**
  * 重新排序（即時資料校正總時間後使用）
  * 5.5 捷運最少站數方案維持排在對應的 MaaS 方案前面
  */
 export function sortPlans(plans) {
-  const list = [...plans].sort(comparePlans)
+  const list = orderPlans(plans)
   const alt = list.find((p) => p.replaces)
   const source = alt && list.find((p) => p.key === alt.replaces)
   if (source) {
@@ -317,17 +365,30 @@ export function sortPlans(plans) {
   return list
 }
 
+/** 記錄用的方案摘要，例如「45分 轉1 307[甲站>乙站] > 板南線[丙站>丁站]」（不含座標） */
+export const describePlan = (p) =>
+  `${p.totalMinutes}分 轉${p.transfers} ` +
+  p.segments
+    .filter((s) => s.kind !== 'walk')
+    .map(
+      (s) => `${s.routes?.slice(0, 3).join('/') ?? s.lineName}[${s.board.name}>${s.alight.name}]`,
+    )
+    .join(' > ')
+
 // ---------- 主流程 ----------
 
 /**
  * MaaS 路線 → 最多 3 個方案
  * @param {object[]} maasRoutes services/maas.js 回傳的 routes
- * @returns {object[]} 方案，第一個是最佳方案（再次分享位置時使用）
+ * @param {Array<{plan, reason}>} [dropped] 收集被剔除的方案與原因（記錄用）
+ * @returns {object[]} 方案，第一個是最佳方案
  */
-export function planRoutes(maasRoutes) {
+export function planRoutes(maasRoutes, dropped = []) {
   if (!maasRoutes?.length) return []
 
-  const top = filterAndSort(mergeSameItinerary(maasRoutes.map(normalizeRoute))).slice(0, MAX_PLANS)
+  const sorted = filterAndSort(mergeSameItinerary(maasRoutes.map(normalizeRoute)), dropped)
+  const top = sorted.slice(0, MAX_PLANS)
+  for (const p of sorted.slice(MAX_PLANS)) dropped.push({ plan: p, reason: '超過 3 個方案' })
 
   // 5.5：從要顯示的方案中，最多補 1 條捷運最少站數替代方案（站數最少者）
   let alternative = null
@@ -343,6 +404,7 @@ export function planRoutes(maasRoutes) {
     top.splice(top.indexOf(source), 0, alternative)
     if (top.length > MAX_PLANS) {
       const drop = top.findLastIndex((p) => p !== source && p !== alternative)
+      dropped.push({ plan: top[drop], reason: '超過 3 個方案' })
       top.splice(drop, 1)
     }
   }

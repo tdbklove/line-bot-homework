@@ -6,7 +6,7 @@
 //   12 小時沒有再分享位置，視為已抵達並清除導航狀態
 import { randomUUID } from 'node:crypto'
 import maas from '../services/maas.js'
-import { planRoutes, estimateWalkMinutes, MAX_WALK_MINUTES } from '../utils/route.js'
+import { planRoutes, describePlan, estimateWalkMinutes, MAX_WALK_MINUTES } from '../utils/route.js'
 import { meters } from '../utils/distance.js'
 import { omit } from '../utils/userStore.js'
 import {
@@ -71,9 +71,25 @@ export async function startNavigation(userId, slot, { store, now }) {
 
 async function plan(origin, dest, deps) {
   const result = await (deps.maas ?? maas)(origin, { lat: dest.lat, lon: dest.lon })
-  if (result.status !== 'success') return { noService: result.status === 'no_service', plans: [] }
+  if (result.status !== 'success') {
+    console.log(`[路線規劃] ${dest.name}：${result.status}`)
+    return { noService: result.status === 'no_service', plans: [] }
+  }
   // 用即時到站校正第一段公車的等車時間，再重新排序
-  return { noService: false, plans: await calibratePlans(planRoutes(result.routes), deps.realtime) }
+  const dropped = []
+  const plans = await calibratePlans(planRoutes(result.routes, dropped), deps.realtime, dropped)
+  logPlans(dest, result.routes.length, plans, dropped)
+  return { noService: false, plans }
+}
+
+/** 在 Render Logs 留下規劃結果與剔除原因，方便查方案為什麼怪（只有站名與路線，不含座標） */
+function logPlans(dest, count, plans, dropped) {
+  const lines = [
+    `[路線規劃] ${dest.name}：MaaS ${count} 條`,
+    ...plans.map((p, i) => `  方案${i + 1} ${describePlan(p)}`),
+    ...dropped.map((d) => `  剔除（${d.reason}） ${describePlan(d.plan)}`),
+  ]
+  console.log(lines.join('\n'))
 }
 
 /**

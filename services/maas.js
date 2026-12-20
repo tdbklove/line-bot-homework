@@ -19,7 +19,9 @@ export default async (origin, destination) => {
     gc: 1, // 1 最短時間
     top: 10, // 多取一些候選，經過同路線合併與剔除後最多顯示 3 個
     transit: '5,6', // 公車、捷運
-    transfer_time: '5,15',
+    // 轉乘等車 5–30 分鐘：上限 15 分鐘時，班距長的客運（例如 9009）轉乘等超過 15 分鐘就整條路線不見，
+    // 只剩繞遠路的方案（實測跨縣市客運）
+    transfer_time: '5,30',
     // 起訖接駁只能步行（使用者不開車），5.7 步行超過 10 分鐘需要搭車接駁
     first_mile_mode: 0,
     first_mile_time: 10,

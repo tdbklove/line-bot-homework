@@ -158,7 +158,7 @@ function nextBusText(buses, next) {
  * 只顯示倒數、不判斷趕不趕得上（交接文件核心原則）；查詢失敗時維持 MaaS 的估算
  * @returns {Promise<object[]>} 校正後的方案（會修改傳入的方案物件）
  */
-export async function calibratePlans(plans, { fetchEta = fetchBusEta } = {}) {
+export async function calibratePlans(plans, { fetchEta = fetchBusEta } = {}, dropped = []) {
   const firstBus = (p) => {
     const seg = p.segments.find((s) => s.kind !== 'walk')
     return seg?.kind === 'bus' ? seg : null
@@ -196,7 +196,9 @@ export async function calibratePlans(plans, { fetchEta = fetchBusEta } = {}) {
     ;(ended ? noService : usable).push(plan)
   }
 
-  return sortPlans(usable.length ? usable : noService)
+  if (!usable.length) return sortPlans(noService)
+  for (const p of noService) dropped.push({ plan: p, reason: '第一段公車已收班或未營運' })
+  return sortPlans(usable)
 }
 
 // ---------- 捷運 ----------
