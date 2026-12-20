@@ -10,7 +10,8 @@ import { planRoutes, describePlan, estimateWalkMinutes, MAX_WALK_MINUTES } from 
 import { meters } from '../utils/distance.js'
 import { omit } from '../utils/userStore.js'
 import {
-  getBusRealtime,
+  getBusRealtimeMany,
+  soonestSeconds,
   getMrtRealtime,
   calibratePlans,
   formatQueryTime,
@@ -19,7 +20,7 @@ import { buildSavedPlacesBubble, PLACE_SLOTS } from '../templates/places.js'
 import { buildPlanCarousel } from '../templates/plan.js'
 import { buildBusBubble } from '../templates/bus.js'
 import { buildMrtBubble } from '../templates/mrt.js'
-import { flexMessage } from '../templates/flex.js'
+import { flexMessage, carousel } from '../templates/flex.js'
 import { TEXT, textMessage, locationMessage, locationQuickReply } from './messages.js'
 
 export const FIRST_LOCATION_MS = 10 * 60 * 1000 // 4.2 選目的地後 10 分鐘內要分享位置
@@ -113,19 +114,52 @@ const walkReply = (dest, minutes) => [
  *   搭捷運：捷運到站卡
  * TODO: 4.6 需要搭公車時，原文寫「捷運到站倒數」，目前以公車到站倒數處理（待決 #5）
  */
-export async function replyForSegment(seg, deps = {}, { atStop = false } = {}) {
+export async function replyForSegment(seg, deps = {}, { atStop = false, others = [] } = {}) {
   if (seg.kind === 'mrt') {
     const data = await getMrtRealtime(seg, deps.realtime)
     return withShareButton([flexMessage(`${data.lineName} 到站資訊`, buildMrtBubble(data))])
   }
-  const data = await getBusRealtime(seg, deps.realtime)
+  // 其他方案的第一段公車也一起查（錯過公車時可以改搭），同一次 API 呼叫
+  const [data, ...rest] = await getBusRealtimeMany(
+    [seg, ...others.map((o) => o.seg)],
+    deps.realtime,
+  )
+  const extra = rest
+    .map((d, i) => ({ data: d, no: others[i].no }))
+    .sort((x, y) => soonestSeconds(x.data) - soonestSeconds(y.data))
+  const chosenLabel = others.length ? `你選的方案${seg.planNo ? ` ${seg.planNo}` : ''}` : null
+  const card = extra.length
+    ? carousel([
+        buildBusBubble(data, chosenLabel),
+        ...extra.map((x) => buildBusBubble(x.data, `方案 ${x.no}`)),
+      ])
+    : buildBusBubble(data)
   return withShareButton([
     // 已經在站牌的人只需要倒數，找不到站牌的人才需要站牌位置
     ...(seg.board.lat != null && !atStop
       ? [locationMessage(seg.board.name, '公車站牌', seg.board.lat, seg.board.lon)]
       : []),
-    flexMessage(`${data.stopName} 公車到站資訊`, buildBusBubble(data)),
+    flexMessage(`${data.stopName} 公車到站資訊`, card),
   ])
+}
+
+/**
+ * 其他方案第一段的公車（選定方案的第一段才附上）
+ * 上車站與路線都和選定方案一樣的不重複列出；第一段是捷運的方案不列（班距短）
+ */
+function otherFirstBuses(nav, planNo) {
+  const keyOf = (seg) => `${seg.board.name}|${seg.routes?.join()}`
+  const seen = new Set()
+  const chosen = nav.plans?.[planNo - 1]?.segments[0]
+  if (chosen) seen.add(keyOf(chosen))
+  const result = []
+  ;(nav.plans ?? []).forEach((p, i) => {
+    const seg = p.segments[0]
+    if (i + 1 === planNo || seg?.kind !== 'bus' || seen.has(keyOf(seg))) return
+    seen.add(keyOf(seg))
+    result.push({ seg, no: i + 1 })
+  })
+  return result
 }
 
 /**
@@ -170,8 +204,11 @@ export async function onLocation(userId, origin, deps) {
         ...s,
         nav: { ...s.nav, segIndex: i, expiresAt: now() + ARRIVAL_MS },
       }))
-      const seg = nav.plan.segments[i]
-      return replyForSegment(seg, deps, { atStop: distanceTo(origin, seg.board) <= AT_STOP_METERS })
+      const seg = { ...nav.plan.segments[i], planNo: nav.planNo }
+      return replyForSegment(seg, deps, {
+        atStop: distanceTo(origin, seg.board) <= AT_STOP_METERS,
+        others: i === 0 && nav.planNo ? otherFirstBuses(nav, nav.planNo) : [],
+      })
     }
     intro = TEXT.offPlan // 不在方案的任何站附近，重新規劃
   }
@@ -194,6 +231,7 @@ export async function onLocation(userId, origin, deps) {
       ...s.nav,
       stage: 'choosing',
       plan: null,
+      planNo: null,
       // 不儲存使用者的座標，只記住是否已經在各方案第一段的上車站
       plans: plans.map((p) => {
         const slim = slimPlan(p)
@@ -226,10 +264,13 @@ export async function pickPlan(userId, setId, n, deps) {
   // 記住選定的方案，之後再分享位置都照這個方案走；同一組方案卡可以改選其他方案
   await store.updateState(userId, (s) => ({
     ...s,
-    nav: { ...s.nav, stage: 'navigating', plan: chosen, segIndex: 0 },
+    nav: { ...s.nav, stage: 'navigating', plan: chosen, planNo: n, segIndex: 0 },
   }))
   const seg = chosen.segments[0]
   return seg
-    ? replyForSegment(seg, deps, { atStop: chosen.atStop })
+    ? replyForSegment({ ...seg, planNo: n }, deps, {
+        atStop: chosen.atStop,
+        others: otherFirstBuses(nav, n),
+      })
     : withShareButton(walkReply(nav.dest, chosen.totalMinutes))
 }

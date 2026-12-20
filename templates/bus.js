@@ -36,14 +36,15 @@ const busRow = (bus) => ({
 
 /**
  * @param {{stopName, queryTime, buses, error}} data getBusRealtime() 的結果
+ * @param {string} [subtitle] 例如「你選的方案 2」（多張到站卡時用來區分）
  */
-export function buildBusBubble(data) {
+export function buildBusBubble(data, subtitle) {
   const rows = data.buses.length
     ? withSeparators(data.buses.map(busRow))
     : [text('目前沒有公車到站資訊', { size: 'sm', color: COLORS.sub, wrap: true })]
 
   return bubble({
-    header: header(data.stopName, null, { bg: COLORS.busHeader }),
+    header: header(data.stopName, subtitle, { bg: COLORS.busHeader }),
     body: body(rows, 'lg'),
     footer: footer(queryTimeTexts(data.queryTime, data.error)),
   })

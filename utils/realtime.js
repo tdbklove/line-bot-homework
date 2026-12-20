@@ -99,10 +99,18 @@ function busesFromRows(seg, rows) {
  * @returns {Promise<{stopName, queryTime, buses: Array<{route, destination, stopStatus, estimateSeconds, text}>, error: boolean}>}
  *   API 異常時 error = true，所有班次顯示「無資訊」，不中斷回覆
  */
-export async function getBusRealtime(seg, { fetchEta = fetchBusEta } = {}) {
+export async function getBusRealtime(seg, deps) {
+  return (await getBusRealtimeMany([seg], deps))[0]
+}
+
+/**
+ * 多個公車段的到站資訊，所有站牌合併成一次查詢（同縣市一次 API 呼叫）
+ * @returns {Promise<object[]>} 和 segs 同順序，格式同 getBusRealtime()
+ */
+export async function getBusRealtimeMany(segs, { fetchEta = fetchBusEta } = {}) {
   let rows = []
   let error = false
-  const uids = boardUIDsOf(seg)
+  const uids = [...new Set(segs.flatMap(boardUIDsOf))]
   if (uids.length > 0) {
     try {
       rows = await fetchEta(uids)
@@ -110,13 +118,18 @@ export async function getBusRealtime(seg, { fetchEta = fetchBusEta } = {}) {
       error = true
     }
   }
-  return {
+  const queryTime = formatQueryTime()
+  return segs.map((seg) => ({
     stopName: seg.board.name,
-    queryTime: formatQueryTime(),
+    queryTime,
     buses: busesFromRows(seg, rows),
     error,
-  }
+  }))
 }
+
+/** 最快到站班次的秒數（有預估時間的才算），用來排序多張到站卡 */
+export const soonestSeconds = (data) =>
+  Math.min(...data.buses.map((b) => b.estimateSeconds ?? Infinity))
 
 // ---------- 方案校正 ----------
 
