@@ -17,6 +17,7 @@ import {
 export const MAX_PLANS = 3
 export const MAX_BUS_SEGMENTS = 2 // 5.3 公車最多 2 段
 export const MANY_BUS_FASTER_MINUTES = 30 // 5.3 公車超過 2 段，但比其他方案快 30 分鐘以上時保留（使用者決定）
+export const NEARBY_STOP_METERS = 400 // 上下車站相距 400 公尺內、搭同樣路線，視為同一種走法（使用者決定）
 export const SIMILAR_TIME_MINUTES = 20 // 排序：總時間差 20 分鐘以內視為差不多（使用者決定）
 export const LONG_WALK_EXTRA_MINUTES = 15 // 5.4 步行比最短者多 15 分鐘以上剔除
 export const MAX_EXTRA_MRT_TRANSFERS = 1 // 5.5 替代路線最多比 MaaS 多轉乘 1 次
@@ -384,6 +385,76 @@ export const describePlan = (p) =>
     )
     .join(' > ')
 
+// ---------- 同一種走法的變化 ----------
+
+const transitOf = (plan) => plan.segments.filter((s) => s.kind !== 'walk')
+const near = (a, b) =>
+  a.lat != null && b.lat != null && meters(a.lat, a.lon, b.lat, b.lon) <= NEARBY_STOP_METERS
+
+/** 兩段是否搭同樣的車：捷運同一條線；公車路線有重疊 */
+const sameRide = (a, b) => {
+  if (a.kind !== b.kind) return false
+  if (a.kind === 'mrt') return (a.line ?? a.lineName) === (b.line ?? b.lineName)
+  return a.routes.some((r) => b.routes.includes(r))
+}
+
+/**
+ * 兩個方案是否只是相鄰站的變化（例如在「捷運丹鳳站」或「丹鳳」下車）：
+ * 段數相同，每一段搭同樣的車，上下車站都相距 400 公尺內
+ */
+export function isNearbyVariant(a, b) {
+  const ta = transitOf(a)
+  const tb = transitOf(b)
+  return (
+    ta.length === tb.length &&
+    ta.every(
+      (s, i) => sameRide(s, tb[i]) && near(s.board, tb[i].board) && near(s.alight, tb[i].alight),
+    )
+  )
+}
+
+/** 合併相鄰站的變化，只留最快的 */
+export function mergeNearbyVariants(plans, dropped = []) {
+  const kept = []
+  for (const p of [...plans].sort((a, b) => a.totalMinutes - b.totalMinutes)) {
+    const same = kept.find((k) => isNearbyVariant(k, p))
+    if (same) dropped.push({ plan: p, reason: '相鄰站的變化' })
+    else kept.push(p)
+  }
+  return kept
+}
+
+/** 方案的主要走法：有捷運看捷運路線，沒有捷運看第一段公車 */
+export const corridorOf = (plan) => {
+  const mrt = transitOf(plan).filter((s) => s.kind === 'mrt')
+  if (mrt.length) return 'M:' + mrt.map((s) => s.line ?? s.lineName).join('>')
+  const bus = transitOf(plan)[0]
+  return bus ? 'B:' + [...bus.routes].sort().join('/') : 'walk'
+}
+
+/**
+ * 從排好的方案選出最多 n 個：先選主要走法不同的，不夠再依原順序補；選出的維持原順序
+ */
+export function pickDiverse(sorted, n, dropped = []) {
+  const chosen = new Set()
+  const seen = new Set()
+  for (const p of sorted) {
+    if (chosen.size >= n) break
+    if (!seen.has(corridorOf(p))) {
+      seen.add(corridorOf(p))
+      chosen.add(p)
+    }
+  }
+  for (const p of sorted) {
+    if (chosen.size >= n) break
+    chosen.add(p)
+  }
+  for (const p of sorted) {
+    if (!chosen.has(p)) dropped.push({ plan: p, reason: '超過 3 個方案（同一種走法）' })
+  }
+  return sorted.filter((p) => chosen.has(p))
+}
+
 // ---------- 主流程 ----------
 
 /**
@@ -395,9 +466,9 @@ export const describePlan = (p) =>
 export function planRoutes(maasRoutes, dropped = []) {
   if (!maasRoutes?.length) return []
 
-  const sorted = filterAndSort(mergeSameItinerary(maasRoutes.map(normalizeRoute)), dropped)
-  const top = sorted.slice(0, MAX_PLANS)
-  for (const p of sorted.slice(MAX_PLANS)) dropped.push({ plan: p, reason: '超過 3 個方案' })
+  const merged = mergeNearbyVariants(mergeSameItinerary(maasRoutes.map(normalizeRoute)), dropped)
+  // 方案卡優先放不同走法，同一種走法的變化不要佔滿 3 個位置
+  const top = pickDiverse(filterAndSort(merged, dropped), MAX_PLANS, dropped)
 
   // 5.5：從要顯示的方案中，最多補 1 條捷運最少站數替代方案（站數最少者）
   let alternative = null
