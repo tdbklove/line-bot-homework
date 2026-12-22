@@ -10,7 +10,7 @@ let writeQueue = Promise.resolve()
 
 /**
  * 寫入測試紀錄
- * @param {string} source 資料來源，例如 nominatim、tdx、metro
+ * @param {string} source 資料來源，例如 tdx、maas、openfun
  * @param {object} data 要記錄的資料
  */
 export function log(source, data) {
