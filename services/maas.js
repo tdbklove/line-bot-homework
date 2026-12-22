@@ -22,11 +22,13 @@ export default async (origin, destination) => {
     // 轉乘等車 5–30 分鐘：上限 15 分鐘時，班距長的客運（例如 9009）轉乘等超過 15 分鐘就整條路線不見，
     // 只剩繞遠路的方案（實測跨縣市客運）
     transfer_time: '5,30',
-    // 起訖接駁只能步行（使用者不開車），5.7 步行超過 10 分鐘需要搭車接駁
+    // 起訖接駁只能步行（使用者不開車）
+    // 步行上限 15 分鐘（使用者決定）：10 分鐘時，校園等離站牌較遠的地方整條路線都查不到
+    // （實測校區內走到站牌約 10 分鐘出頭就回傳 0 條路線）
     first_mile_mode: 0,
-    first_mile_time: 10,
+    first_mile_time: 15,
     last_mile_mode: 0,
-    last_mile_time: 10,
+    last_mile_time: 15,
   }
 
   try {
