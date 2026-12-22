@@ -85,14 +85,15 @@ async function plan(origin, dest, deps) {
   // 用即時到站校正第一段公車的等車時間，再重新排序
   const dropped = []
   const plans = await calibratePlans(planRoutes(result.routes, dropped), deps.realtime, dropped)
-  logPlans(dest, result.routes.length, plans, dropped)
+  logPlans(dest, result, plans, dropped)
   return { noService: false, plans }
 }
 
 /** 在 Render Logs 留下規劃結果與剔除原因，方便查方案為什麼怪（只有站名與路線，不含座標） */
-function logPlans(dest, count, plans, dropped) {
+function logPlans(dest, result, plans, dropped) {
+  const walk = result.walkLimit ? `（步行上限 ${result.walkLimit} 分）` : ''
   const lines = [
-    `[路線規劃] ${dest.name}：MaaS ${count} 條`,
+    `[路線規劃] ${dest.name}：MaaS ${result.routes.length} 條${walk}`,
     ...plans.map((p, i) => `  方案${i + 1} ${describePlan(p)}`),
     ...dropped.map((d) => `  剔除（${d.reason}） ${describePlan(d.plan)}`),
   ]
