@@ -1,4 +1,4 @@
-// 地點查詢（交接文件 4.1）：判斷輸入是地址、地標名稱，或 Google 地圖連結
+// 地點查詢：判斷輸入是地址、地標名稱，或 Google 地圖連結
 // 原則：查不到就請使用者換名稱或改輸入地址，不自動改用其他方式查詢
 import { geocodeMarkname, geocodeAddress } from '../services/geocode.js'
 
@@ -39,7 +39,7 @@ export function parseGoogleMapsUrl(text) {
   return null
 }
 
-/** 無法解析的地圖短網址（交接文件：share.google.com 短網址無法解析） */
+/** 無法解析的地圖短網址（例如 share.google.com） */
 export const isShortMapUrl = (text) =>
   /https?:\/\/(share\.google|maps\.app\.goo\.gl|goo\.gl\/maps)/.test(text)
 

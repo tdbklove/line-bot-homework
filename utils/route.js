@@ -1,6 +1,6 @@
-// 路線判斷（交接文件第 5 節）：把 MaaS 回傳的路線整理成最多 3 個方案
-// 流程：整理格式 → 5.1 同路線合併 → 5.5 捷運最少站數替代 → 5.3 公車段數 → 5.4 步行剔除與排序
-// 只做計算，不呼叫 API；MaaS 由 services/maas.js 呼叫，即時到站在之後的階段處理
+// 路線判斷：把 MaaS 回傳的路線整理成最多 3 個方案
+// 流程：整理格式 → 同路線合併 → 相鄰站合併 → 剔除與排序 → 挑選不同走法 → 補捷運最少站數替代方案
+// 只做計算，不呼叫 API；MaaS 由 services/maas.js 呼叫，即時到站由 utils/realtime.js 處理
 import { meters } from './distance.js'
 import {
   findStopsByName,
@@ -15,13 +15,13 @@ import {
 } from './staticData.js'
 
 export const MAX_PLANS = 3
-export const MAX_BUS_SEGMENTS = 2 // 5.3 公車最多 2 段
-export const MANY_BUS_FASTER_MINUTES = 30 // 5.3 公車超過 2 段，但比其他方案快 30 分鐘以上時保留（使用者決定）
-export const NEARBY_STOP_METERS = 400 // 上下車站相距 400 公尺內、搭同樣路線，視為同一種走法（使用者決定）
-export const SIMILAR_TIME_MINUTES = 20 // 排序：總時間差 20 分鐘以內視為差不多（使用者決定）
-export const LONG_WALK_EXTRA_MINUTES = 15 // 5.4 步行比最短者多 15 分鐘以上剔除
-export const MAX_EXTRA_MRT_TRANSFERS = 1 // 5.5 替代路線最多比 MaaS 多轉乘 1 次
-export const MAX_WALK_MINUTES = 10 // 5.7 步行 ≤ 10 分鐘視為可走路
+export const MAX_BUS_SEGMENTS = 2 // 公車最多 2 段
+export const MANY_BUS_FASTER_MINUTES = 30 // 公車超過 2 段，但比其他方案快 30 分鐘以上時保留
+export const NEARBY_STOP_METERS = 400 // 上下車站相距 400 公尺內、搭同樣路線，視為同一種走法
+export const SIMILAR_TIME_MINUTES = 20 // 排序：總時間差 20 分鐘以內視為差不多
+export const LONG_WALK_EXTRA_MINUTES = 15 // 步行比最短者多 15 分鐘以上剔除
+export const MAX_EXTRA_MRT_TRANSFERS = 1 // 替代路線最多比 MaaS 多轉乘 1 次
+export const MAX_WALK_MINUTES = 10 // 步行 ≤ 10 分鐘視為可走路
 // 直線距離換算步行時間：實際路線約為直線的 1.3 倍，步行速度每分鐘約 70 公尺
 const WALK_DETOUR = 1.3
 const WALK_METERS_PER_MINUTE = 70
@@ -33,14 +33,14 @@ const place = (p) => ({ name: p?.name ?? '', lat: p?.location?.lat, lon: p?.loca
 
 /**
  * 估算兩點間的步行分鐘數（直線距離 × 繞路係數）
- * MaaS 一定會安排搭車、不會給純步行方案，所以 5.7 的可走路判斷用估算值
+ * MaaS 一定會安排搭車、不會給純步行方案，所以是否走路就能到用估算值判斷
  */
 export function estimateWalkMinutes(from, to) {
   const m = meters(from.lat, from.lon, to.lat, to.lon) * WALK_DETOUR
   return Math.max(1, Math.round(m / WALK_METERS_PER_MINUTE))
 }
 
-// ---------- 1. 整理 MaaS 格式 ----------
+// ---------- 整理 MaaS 格式 ----------
 
 /**
  * 把一條 MaaS 路線轉成方案
@@ -48,7 +48,7 @@ export function estimateWalkMinutes(from, to) {
  *   walk { kind, minutes, to }                   連續的步行（含站內步行）合併成一段
  *   bus  { kind, minutes, waitMinutes, board, alight, routes, stopCount, headsign }
  *   mrt  { kind, minutes, waitMinutes, board, alight, line, lineName, lineColor, stations, headsign }
- * waitMinutes 是 MaaS 預估的等車時間（交接文件：等車時間為估計值）
+ * waitMinutes 是 MaaS 預估的等車時間（估計值）
  */
 export function normalizeRoute(route) {
   const segments = []
@@ -133,7 +133,7 @@ function summarize(plan) {
   return plan
 }
 
-// 5.1 行程識別：上車站 → 轉乘點 → 下車站，公車不看車號，捷運看路線
+// 行程識別：上車站 → 轉乘點 → 下車站，公車不看車號，捷運看路線
 const planKey = (plan) =>
   plan.segments
     .filter((s) => s.kind !== 'walk')
@@ -144,7 +144,7 @@ const planKey = (plan) =>
     )
     .join('|') || 'walk'
 
-// ---------- 2. 5.1 同路線合併 ----------
+// ---------- 同路線合併 ----------
 
 /**
  * 同一行程只留最快的一個；公車段補上同站上下車的其他公車
@@ -172,7 +172,7 @@ function addAlternativeBuses(seg) {
   const board = findStopsByName(seg.board.name, near(seg.board)).map((s) => s.uid)
   const alight = findStopsByName(seg.alight.name, near(seg.alight)).map((s) => s.uid)
   if (board.length === 0 || alight.length === 0) {
-    // TODO: MaaS 站名與 TDX 不一致時，只保留 MaaS 提供的公車
+    // MaaS 站名與 TDX 不一致時，只保留 MaaS 提供的公車
     seg.busOptions = []
     return
   }
@@ -183,7 +183,7 @@ function addAlternativeBuses(seg) {
   }
 }
 
-// ---------- 3. 5.5 捷運最少站數替代方案 ----------
+// ---------- 捷運最少站數替代方案 ----------
 
 /**
  * 計算方案中連續捷運段（中間沒有公車）的站數，與最少站數路線比較
@@ -241,7 +241,7 @@ export function buildMrtAlternative(plan) {
       waitMinutes: transfer,
       board: stationPlace(leg.from),
       alight: stationPlace(leg.to),
-      headsign: '', // 方向文字在即時到站階段處理
+      headsign: '', // 方向文字由 utils/realtime.js 處理
       line: leg.line,
       lineName: line.name,
       lineColor: line.color,
@@ -275,18 +275,15 @@ const stationPlace = (id) => {
   return { name: s.name, lat: s.lat, lon: s.lon, id }
 }
 
-// ---------- 4. 5.3 + 5.4 剔除與排序 ----------
+// ---------- 剔除與排序 ----------
 
 /**
- * 5.3 公車段數 ≤ 2；5.4 步行剔除與排序（尚未截取前 3 個）
- */
-/**
- * 5.3、5.4 剔除方案並排序
+ * 依公車段數與步行時間剔除方案，再排序
  * @param {object[]} plans
  * @param {Array<{plan, reason}>} [dropped] 收集被剔除的方案與原因（記錄用）
  */
 export function filterAndSort(plans, dropped = []) {
-  // 5.3：超過 2 段公車的剔除；比 2 段以內最快的方案快 30 分鐘以上，或沒有其他方案時保留
+  // 超過 2 段公車的剔除；比 2 段以內最快的方案快 30 分鐘以上，或沒有其他方案時保留
   const fastestFew = Math.min(
     ...plans.filter((p) => p.busCount <= MAX_BUS_SEGMENTS).map((p) => p.totalMinutes),
   )
@@ -299,7 +296,7 @@ export function filterAndSort(plans, dropped = []) {
     }
   }
 
-  // 5.4：步行比最短者多 15 分鐘以上剔除；剔除後只剩一個時補回並標示「步行較長」
+  // 步行比最短者多 15 分鐘以上剔除；剔除後只剩一個時補回並標示「步行較長」
   const minWalk = Math.min(...list.map((p) => p.walkMinutes))
   const ok = list.filter((p) => p.walkMinutes - minWalk < LONG_WALK_EXTRA_MINUTES)
   const long = list.filter((p) => p.walkMinutes - minWalk >= LONG_WALK_EXTRA_MINUTES)
@@ -328,7 +325,7 @@ export function boardMinutes(plan) {
 const hasBoardTime = (plan) => plan.segments.find((s) => s.kind !== 'walk')?.realtime === true
 
 /**
- * 方案排序（使用者決定）
+ * 方案排序
  *   1. 步行較長的排最後
  *   2. 總時間差 20 分鐘以上：快的排前面，不管轉乘次數
  *   3. 總時間差不多（以最快者為準，20 分鐘以內為一組）：最快上車的在前，再來轉乘少的在前
@@ -362,7 +359,7 @@ function orderPlans(plans) {
 
 /**
  * 重新排序（即時資料校正總時間後使用）
- * 5.5 捷運最少站數方案維持排在對應的 MaaS 方案前面
+ * 捷運最少站數方案維持排在對應的 MaaS 方案前面
  */
 export function sortPlans(plans) {
   const list = orderPlans(plans)
@@ -470,7 +467,7 @@ export function planRoutes(maasRoutes, dropped = []) {
   // 方案卡優先放不同走法，同一種走法的變化不要佔滿 3 個位置
   const top = pickDiverse(filterAndSort(merged, dropped), MAX_PLANS, dropped)
 
-  // 5.5：從要顯示的方案中，最多補 1 條捷運最少站數替代方案（站數最少者）
+  // 從要顯示的方案中，最多補 1 條捷運最少站數替代方案（站數最少者）
   let alternative = null
   for (const p of top) {
     const alt = buildMrtAlternative(p)

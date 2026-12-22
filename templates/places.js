@@ -1,6 +1,6 @@
 // 地點相關卡片
 //   開始導航卡（設計稿 templates/saved_places.json）
-//   我的地點卡（交接文件 3.4，沿用開始導航卡樣式，沒有導航按鈕）
+//   我的地點卡（沿用開始導航卡樣式，沒有導航按鈕）
 //   目的地候選卡（設計稿 templates/destination.json）
 // 設計稿中的 message 動作一律改成 postback，避免按鈕文字被當成地點搜尋
 import {

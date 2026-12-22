@@ -1,5 +1,4 @@
 // TDX 空間查詢：地標名稱或地址 → 座標（只負責呼叫 API）
-// TODO: 地址與地標查詢的來源（TDX、Google、Photon 三擇一或組合）待決（待決 #2），目前使用 TDX
 import { tdxGet } from './tdx.js'
 import { log } from '../utils/logger.js'
 

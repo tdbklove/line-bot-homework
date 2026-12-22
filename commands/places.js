@@ -1,4 +1,4 @@
-// 地點設定（交接文件 3.4、4.1）
+// 地點設定
 //   輸入地點 → 查詢 → （多筆時）選候選 → 選住家/公司/其他 → 儲存
 import { randomUUID } from 'node:crypto'
 import { searchPlace } from '../utils/placeQuery.js'
@@ -32,7 +32,7 @@ async function askSlot(userId, place, { store, now }) {
 
 /**
  * 使用者輸入文字（地點名稱、地址或 Google 地圖網址）
- * TODO: 導航中傳送文字是否一律視為更新地點（待決 #1），目前一律當作地點查詢，不影響導航狀態
+ * 導航中輸入文字也一律當作地點查詢，不影響導航狀態
  */
 export async function searchAndAsk(userId, keyword, deps) {
   const { store, now, search = searchPlace } = deps

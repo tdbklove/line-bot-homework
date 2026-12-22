@@ -1,5 +1,4 @@
 // 事件分派：LINE 事件 → 對應的處理函式 → 回覆訊息陣列
-// TODO: LINE webhook 與狀態機的資料夾位置待決（待決 #9），目前放在 commands/
 import { createDefaultStore } from '../utils/userStore.js'
 import { TEXT, textMessage, locationQuickReply } from './messages.js'
 import * as places from './places.js'

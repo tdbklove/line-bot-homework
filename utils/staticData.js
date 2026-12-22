@@ -69,7 +69,7 @@ export function findNearbyStops(lat, lon, radius = 300) {
 }
 
 /**
- * 5.2 一班可達：找出從上車站牌搭到下車站牌的所有公車
+ * 一班可達：找出從上車站牌搭到下車站牌的所有公車
  * 同一子路線、同一方向，下車站在上車站之後（以站序陣列索引判斷，不用 StopSequence）
  * 對向站牌是不同的 StopUID，方向相反的路線會因順序不符被排除
  * @param {string[]} boardUIDs 上車站牌候選（例如同名、同路口的站牌）
@@ -143,14 +143,13 @@ export function findMrtLineID(lineName) {
 
 /**
  * 兩個站號之間的轉乘時間（分鐘），沒有資料時回傳 null
- * TODO: TransferTime 單位待驗證（待決 #14），目前視為分鐘
  */
 export function getMrtTransferMinutes(a, b) {
   const t = load().mrt.transfers.find(([x, y]) => (x === a && y === b) || (x === b && y === a))
   return t ? t[2] : null
 }
 
-/** 5.6 捷運站對應的公車站牌 UID */
+/** 捷運站對應的公車站牌 UID */
 export const getBusStopsNearMrt = (id) => load().mrt.busLinks[id] ?? []
 
 // 建立捷運圖：站號 → [{ to, line }]（相鄰站）與 站號 → [站號]（不同站號的轉乘）
@@ -173,10 +172,10 @@ function mrtGraph() {
 }
 
 /**
- * 5.5 捷運最少站數路線
+ * 捷運最少站數路線
  * 站數 = 經過的車站數（含起點），轉乘站只算一次；站數相同時轉乘較少者優先
  * 例：新店區公所 → 丹鳳 = 綠 3 站 > 環狀 11 站 > 橘 3 站 = 17 站
- * TODO: 支線（蘆洲、小碧潭、新北投）在分岔站換車未計為轉乘
+ * 支線（蘆洲、小碧潭、新北投）在分岔站換車未計為轉乘
  * @param {string} fromID 起點站號
  * @param {string} toID 終點站號
  * @param {{maxTransfers?: number}} options 轉乘次數上限，避免為了少幾站而多次轉乘

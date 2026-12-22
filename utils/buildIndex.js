@@ -8,7 +8,7 @@ import { meters } from './distance.js'
 const DB_DIR = fileURLToPath(new URL('../db/', import.meta.url))
 const INDEX_DIR = DB_DIR + 'index/'
 
-// 5.6 捷運站與公車站對應的距離門檻（公尺）
+// 捷運站與公車站對應的距離門檻（公尺）
 const BUS_MRT_LINK_METERS = 150
 
 const readJson = async (filename) => JSON.parse(await fs.readFile(DB_DIR + filename, 'utf8'))
@@ -24,7 +24,7 @@ const round = (n) => Math.round(n * 1e6) / 1e6
 
 /**
  * 公車索引
- * routes：每條子路線、每個方向一筆，stops 是站牌 UID 陣列，陣列索引就是站序（5.2）
+ * routes：每條子路線、每個方向一筆，stops 是站牌 UID 陣列，陣列索引就是站序
  * stops：站牌 UID → 站名、座標、經過的子路線 id
  */
 function buildBus(stopOfRoute) {
@@ -43,7 +43,7 @@ function buildBus(stopOfRoute) {
         subRouteName: r.SubRouteName.Zh_tw,
         direction: r.Direction,
         city,
-        // 6.3 方向文字：TDX Headsign 全部為空，先用最後一站（待決 #8）
+        // 方向文字：TDX Headsign 全部為空，用最後一站
         destination: r.Stops.at(-1)?.StopName.Zh_tw ?? '',
         stops: stopUIDs,
       })
@@ -138,7 +138,7 @@ function buildMrt(mrtLine, mrtStation, mrtStationOfLine, mrtLineTransfer) {
     const key = [t.FromStationID, t.ToStationID].sort().join('-')
     if (seen.has(key)) continue
     seen.add(key)
-    // TODO: TransferTime 單位待驗證（待決 #14），目前數值 1–11，先視為分鐘
+    // TransferTime 的數值是 1–11，視為分鐘
     transfers.push([t.FromStationID, t.ToStationID, t.TransferTime, t.IsOnSiteTransfer === 1])
   }
 
@@ -146,7 +146,7 @@ function buildMrt(mrtLine, mrtStation, mrtStationOfLine, mrtLineTransfer) {
 }
 
 /**
- * 5.6 捷運站與公車站對應：站名含「捷運XX站」，或距離 ≤ 150 公尺
+ * 捷運站與公車站對應：站名含「捷運XX站」，或距離 ≤ 150 公尺
  * 回傳：捷運站號 → 公車站牌 UID 陣列
  */
 function buildBusMrtLinks(mrtStations, busStops) {

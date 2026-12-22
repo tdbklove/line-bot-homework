@@ -1,5 +1,5 @@
 // OpenFun 台北捷運列車到站（只負責呼叫 API；狀態轉文字在 utils/realtime.js）
-// /trains/arrival 一次回傳全線所有車站，每個站與方向只有一班（交接文件 6.2）
+// /trains/arrival 一次回傳全線所有車站，每個站與方向只有一班
 import axios from 'axios'
 import { log } from '../utils/logger.js'
 

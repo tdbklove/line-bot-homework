@@ -1,4 +1,4 @@
-// 建立圖文選單（交接文件 3.1，三分割）並設為預設選單
+// 建立圖文選單（三分割）並設為預設選單
 // 注意：目前圖文選單改在 LINE 官方帳號管理後台設定（開始導航、我的地點為「文字」，分享位置為「連結」），
 //       這支程式保留備用。用程式建立的選單會蓋過後台的選單，兩者不要混用
 // 執行：node utils/richMenu.js <圖片路徑>（選單圖片：assets/richmenu.png）
@@ -11,7 +11,7 @@ import { messagingApi } from '@line/bot-sdk'
 
 const WIDTH = 2500
 const HEIGHT = 843
-// 「分享位置」直接開啟 LINE 的位置分享畫面（使用者決定，取代交接文件 3.1 的回覆提示文字）
+// 「分享位置」直接開啟 LINE 的位置分享畫面
 // 只有手機版 LINE 支援；電腦版沒有反應，此時可輸入「分享位置」取得提示
 const LOCATION_URI = 'https://line.me/R/nv/location/'
 
