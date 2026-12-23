@@ -189,13 +189,13 @@ export async function calibratePlans(plans, { fetchEta = fetchBusEta } = {}, dro
     return seg?.kind === 'bus' ? seg : null
   }
   const uids = [...new Set(plans.flatMap((p) => (firstBus(p) ? boardUIDsOf(firstBus(p)) : [])))]
-  if (!uids.length) return plans
+  if (!uids.length) return sortPlans(plans)
 
   let rows
   try {
     rows = await fetchEta(uids) // 同縣市合併成一次查詢
   } catch {
-    return plans
+    return sortPlans(plans)
   }
 
   const usable = []

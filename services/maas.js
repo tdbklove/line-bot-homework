@@ -36,9 +36,10 @@ async function routeOnce(origin, destination, walkLimit, { get = tdxGet, write =
     gc: 1, // 1 最短時間
     top: 10, // 多取一些候選，經過同路線合併與剔除後最多顯示 3 個
     transit: '5,6', // 公車、捷運
-    // 轉乘等車 5–30 分鐘：上限 15 分鐘時，班距長的客運（例如 9009）轉乘等超過 15 分鐘就整條路線不見，
-    // 只剩繞遠路的方案（實測跨縣市客運）
-    transfer_time: '5,30',
+    // 轉乘等車 0–30 分鐘
+    //   下限 0：捷運幾分鐘就一班，設 5 分鐘時，等 1～2 分鐘就能上車的捷運轉乘會整條路線被排除
+    //   上限 30：設 15 分鐘時，班距長的客運轉乘會整條路線被排除，只剩繞遠路的方案
+    transfer_time: '0,30',
     first_mile_mode: 0,
     first_mile_time: walkLimit,
     last_mile_mode: 0,

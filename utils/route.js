@@ -308,7 +308,8 @@ export function filterAndSort(plans, dropped = []) {
     list = ok
   }
 
-  return orderPlans(list)
+  // 還沒查公車即時到站，先不比誰先上車，避免很快的公車方案在挑選時就被捷運擠掉
+  return orderPlans(list, { compareBoarding: false })
 }
 
 /** 從出發到坐上第一班車的時間：前面的步行 + 等車（即時校正後即為下一班車到站時間） */
@@ -321,18 +322,26 @@ export function boardMinutes(plan) {
   return walk
 }
 
-/** 第一段公車是否有即時預估到站時間（utils/realtime.js calibratePlans 設定） */
-const hasBoardTime = (plan) => plan.segments.find((s) => s.kind !== 'walk')?.realtime === true
+/**
+ * 是否知道多久能上車
+ *   捷運：班次密集且規律，走到車站就算能上車
+ *   公車：要有即時預估到站時間（utils/realtime.js calibratePlans 設定）
+ */
+const hasBoardTime = (plan) => {
+  const first = plan.segments.find((s) => s.kind !== 'walk')
+  return first?.kind === 'mrt' || first?.realtime === true
+}
 
 /**
  * 方案排序
  *   1. 步行較長的排最後
  *   2. 總時間差 20 分鐘以上：快的排前面，不管轉乘次數
  *   3. 總時間差不多（以最快者為準，20 分鐘以內為一組）：最快上車的在前，再來轉乘少的在前
- *      只有用即時到站校正過的公車才知道多久能上車；MaaS 的第一段等車一律是 0
- *      （它把出發時間排在公車來之前），沒有即時預估時間的方案排在有預估時間的後面
+ *      先搭捷運的方案，走到車站就算能上車；先搭公車的方案，用即時到站時間計算
+ *      MaaS 的第一段等車一律是 0（它把出發時間排在公車來之前），
+ *      所以沒有即時預估時間的公車方案排在後面
  */
-function orderPlans(plans) {
+function orderPlans(plans, { compareBoarding = true } = {}) {
   const byTime = [...plans].sort((a, b) => a.totalMinutes - b.totalMinutes)
   const result = []
   for (const longWalk of [false, true]) {
@@ -342,8 +351,8 @@ function orderPlans(plans) {
       const group = rest.filter((p) => p.totalMinutes < limit)
       rest = rest.filter((p) => p.totalMinutes >= limit)
       group.sort((a, b) => {
-        const ka = hasBoardTime(a)
-        const kb = hasBoardTime(b)
+        const ka = compareBoarding && hasBoardTime(a)
+        const kb = compareBoarding && hasBoardTime(b)
         if (ka !== kb) return ka ? -1 : 1
         return (
           (ka ? boardMinutes(a) - boardMinutes(b) : 0) ||
