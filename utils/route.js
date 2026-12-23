@@ -8,7 +8,7 @@ export const MAX_PLANS = 3
 export const MAX_BUS_SEGMENTS = 2 // 公車最多 2 段
 export const MANY_BUS_FASTER_MINUTES = 30 // 公車超過 2 段，但比其他方案快 30 分鐘以上時保留
 export const NEARBY_STOP_METERS = 400 // 上下車站相距 400 公尺內、搭同樣路線，視為同一種走法
-export const SIMILAR_TIME_MINUTES = 20 // 排序：總時間差 20 分鐘以內視為差不多
+export const SIMILAR_TIME_MINUTES = 10 // 排序：總時間差不到 10 分鐘視為差不多
 export const LONG_WALK_EXTRA_MINUTES = 15 // 步行比最短者多 15 分鐘以上剔除
 export const VIA_MAX_SLOWER_MINUTES = 45 // 慣用轉乘站方案比最快的慢這麼多時，不特別保留
 export const MAX_WALK_MINUTES = 10 // 步行 ≤ 10 分鐘視為可走路
@@ -234,8 +234,8 @@ const hasBoardTime = (plan) => {
 /**
  * 方案排序
  *   1. 步行較長的排最後
- *   2. 總時間差 20 分鐘以上：快的排前面，不管轉乘次數
- *   3. 總時間差不多（以最快者為準，20 分鐘以內為一組）：最快上車的在前，再來轉乘少的在前
+ *   2. 總時間差 10 分鐘以上：快的排前面，不管轉乘次數
+ *   3. 總時間差不多（以最快者為準，差不到 10 分鐘為一組）：最快上車的在前，再來轉乘少的在前
  *      先搭捷運的方案，走到車站就算能上車；先搭公車的方案，用即時到站時間計算
  *      MaaS 的第一段等車一律是 0（它把出發時間排在公車來之前），
  *      所以沒有即時預估時間的公車方案排在後面
