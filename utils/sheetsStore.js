@@ -2,14 +2,17 @@
 // 介面與 utils/userStore.js 的 createUserStore 相同：getPlaces、setPlace、getState、updateState
 //
 // 試算表內容（第一次使用時自動建立工作表與標題列）：
-//   places：userId | slot | name | address | lat | lon   每人每個欄位一列，可以直接在試算表上查看、修改
+//   places：userId | slot | name | address | lat | lon | transfer（慣用轉乘站，可空白）   每人每個欄位一列，可以直接在試算表上查看、修改
 //   state ：userId | state | updatedAt                     導航狀態（JSON），由機器人維護，不要手動修改
 //
 // 讀取用記憶體快取，寫入時整張工作表一次寫回：只有兩位使用者，資料量很小，這樣最單純
 // places 快取 60 秒後重新讀取，在試算表上手動修改地點也會生效
 import { sheets as sheetsApi, auth } from '@googleapis/sheets'
 
-const PLACES = { name: 'places', header: ['userId', 'slot', 'name', 'address', 'lat', 'lon'] }
+const PLACES = {
+  name: 'places',
+  header: ['userId', 'slot', 'name', 'address', 'lat', 'lon', 'transfer'],
+}
 const STATE = { name: 'state', header: ['userId', 'state', 'updatedAt'] }
 const PLACES_TTL_MS = 60 * 1000
 const SLOTS = ['home', 'company', 'other']
@@ -50,19 +53,20 @@ export function createSheetsClient(env = process.env) {
   return sheetsApi({ version: 'v4', auth: jwt })
 }
 
-const colLetter = (n) => String.fromCharCode(64 + n) // 1 → A，最多用到 F
+const colLetter = (n) => String.fromCharCode(64 + n) // 1 → A，最多用到 G
 
 // ---------- 列 ↔ 資料 ----------
 
 function placesFromRows(rows) {
   const data = {}
-  for (const [userId, slot, name, address, lat, lon] of rows) {
+  for (const [userId, slot, name, address, lat, lon, transfer] of rows) {
     if (!userId || !SLOTS.includes(slot) || !name) continue
     ;(data[userId] ??= {})[slot] = {
       name: String(name),
       address: address ? String(address) : '',
       lat: Number(lat),
       lon: Number(lon),
+      ...(transfer ? { transfer: String(transfer) } : {}),
     }
   }
   return data
@@ -72,7 +76,7 @@ function placesToRows(data) {
   return Object.entries(data).flatMap(([userId, places]) =>
     SLOTS.filter((s) => places[s]).map((s) => {
       const p = places[s]
-      return [userId, s, p.name, p.address ?? '', p.lat, p.lon]
+      return [userId, s, p.name, p.address ?? '', p.lat, p.lon, p.transfer ?? '']
     }),
   )
 }

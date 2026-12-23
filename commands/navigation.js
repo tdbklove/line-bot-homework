@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto'
 import maas from '../services/maas.js'
 import { planRoutes, describePlan, estimateWalkMinutes, MAX_WALK_MINUTES } from '../utils/route.js'
 import { meters } from '../utils/distance.js'
+import { findMrtStationIDs, getMrtStation } from '../utils/staticData.js'
 import { omit } from '../utils/userStore.js'
 import {
   getBusRealtimeMany,
@@ -77,7 +78,12 @@ export async function startNavigation(userId, slot, { store, now }) {
 }
 
 async function plan(origin, dest, deps) {
-  const result = await (deps.maas ?? maas)(origin, { lat: dest.lat, lon: dest.lon })
+  const via = dest.transfer ? getMrtStation(findMrtStationIDs(dest.transfer)[0]) : null
+  const result = await (deps.maas ?? maas)(
+    origin,
+    { lat: dest.lat, lon: dest.lon },
+    via ? { via } : {},
+  )
   if (result.status !== 'success') {
     console.log(`[路線規劃] ${dest.name}：${result.status}`)
     return { noService: result.status === 'no_service', plans: [] }
@@ -91,10 +97,11 @@ async function plan(origin, dest, deps) {
 
 /** 在 Render Logs 留下規劃結果與剔除原因，方便查方案為什麼怪（只有站名與路線，不含座標） */
 function logPlans(dest, result, plans, dropped) {
-  const walk = result.walkLimit ? `（步行上限 ${result.walkLimit} 分）` : ''
+  const extra = result.extraMrt == null ? '' : `，補查捷運 ${result.extraMrt} 條`
+  const walk = result.walkLimit ? `（步行上限 ${result.walkLimit} 分${extra}）` : ''
   const lines = [
     `[路線規劃] ${dest.name}：MaaS ${result.routes.length} 條${walk}`,
-    ...plans.map((p, i) => `  方案${i + 1} ${describePlan(p)}`),
+    ...plans.map((p, i) => `  方案${i + 1} ${describePlan(p)}${p.via ? '（慣用轉乘站）' : ''}`),
     ...dropped.map((d) => `  剔除（${d.reason}） ${describePlan(d.plan)}`),
   ]
   console.log(lines.join('\n'))

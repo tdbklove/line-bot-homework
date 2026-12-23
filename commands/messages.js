@@ -14,6 +14,14 @@ export const TEXT = {
   askSlot: (name) => `要把「${name}」存成哪一個地點？`,
   saved: (label, name) => `已將「${name}」存為${label}。`,
   cancelled: '已取消。',
+  askTransfer: '請輸入「轉乘站 站名」，例如：轉乘站 台北車站\n要取消設定請輸入「轉乘站 取消」。',
+  transferNotFound: (name) =>
+    `找不到捷運站「${name}」，請確認站名（目前不支援機場捷運）。例如：轉乘站 台北車站`,
+  askTransferSlot: (name) =>
+    name ? `去哪裡時要在「${name}」換車？` : '要取消哪一個地點的慣用轉乘站？',
+  transferSaved: (label, name) =>
+    `已設定：去${label}時，會多列一個搭捷運到「${name}」再換車的方案。`,
+  transferCleared: (label) => `已取消${label}的慣用轉乘站。`,
   expired: '這個選項已經過期，請重新操作。',
   slotEmpty: (label) => `${label}還沒有設定，請到選單的「我的地點」設定。`,
   navStart: (name) => `目的地：${name}\n請在 10 分鐘內分享目前位置。`,
@@ -71,6 +79,19 @@ export const slotQuickReply = (pendingId) => ({
       },
     },
   ],
+})
+
+/** 快速回覆：慣用轉乘站要用在哪個地點；stationID 為空白代表取消設定 */
+export const transferQuickReply = (stationID) => ({
+  items: PLACE_SLOTS.map((s) => ({
+    type: 'action',
+    action: {
+      type: 'postback',
+      label: s.label,
+      data: `set_transfer:${s.key}:${stationID}`,
+      displayText: s.label,
+    },
+  })),
 })
 
 export const textMessage = (text, quickReply) => ({

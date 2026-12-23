@@ -37,10 +37,15 @@ const placeLines = (place) =>
         ...(place.address && place.address !== place.name
           ? [text(place.address, { size: 'sm', color: COLORS.sub, wrap: true })]
           : []),
+        ...(place.transfer
+          ? [text(`慣用轉乘站：${place.transfer}`, { size: 'xs', color: COLORS.sub, wrap: true })]
+          : []),
       ]
     : [text('未設定', { size: 'sm', color: COLORS.disabled })]
 
 const SET_PLACE_HINT = '請到選單的「我的地點」設定'
+
+const TRANSFER_HINT = '想固定在某個捷運站換車回家時，輸入「轉乘站 站名」，例如：轉乘站 台北車站'
 
 const slotBox = (slot, place, withNavButton) => ({
   type: 'box',
@@ -83,7 +88,11 @@ export function buildMyPlacesBubble(places) {
   return bubble({
     header: header('我的地點'),
     body: body(
-      withSeparators(PLACE_SLOTS.map((s) => slotBox(s, places?.[s.key] ?? null, false))),
+      [
+        ...withSeparators(PLACE_SLOTS.map((s) => slotBox(s, places?.[s.key] ?? null, false))),
+        { type: 'separator' },
+        text(TRANSFER_HINT, { size: 'xs', color: COLORS.sub, wrap: true }),
+      ],
       'lg',
     ),
     footer: footer([secondaryButton(postback('變更地點', POSTBACK.changePlace))]),

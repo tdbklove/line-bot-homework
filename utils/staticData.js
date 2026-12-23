@@ -114,8 +114,9 @@ export function findBusRoutesBetween(boardUIDs, alightUIDs) {
 
 /**
  * 捷運站名統一：去掉「捷運」前綴與「站」後綴（OpenFun 的站名有「站」，TDX 沒有）
+ * 「台北車站」的「站」是站名的一部分，不去掉
  */
-export const normalizeMrtName = (name) => name.replace(/^捷運/, '').replace(/站$/, '')
+export const normalizeMrtName = (name) => name.replace(/^捷運/, '').replace(/(?<!車)站$/, '')
 
 /**
  * 依站名找捷運站號（同名可能有多個，例如大坪林 G04、Y07）
@@ -129,6 +130,10 @@ export function findMrtStationIDs(name) {
     .map(([id]) => id)
 }
 
+/** 離某個位置最近的捷運站距離（公尺）；不含機場捷運 */
+export const metersToMrt = ({ lat, lon }) =>
+  Math.min(...Object.values(load().mrt.stations).map((s) => meters(lat, lon, s.lat, s.lon)))
+
 /** 站號查站點資料（站名、路線、座標） */
 export const getMrtStation = (id) => load().mrt.stations[id] ?? null
 
@@ -141,123 +146,20 @@ export function findMrtLineID(lineName) {
   return entry ? entry[0] : null
 }
 
-/**
- * 兩個站號之間的轉乘時間（分鐘），沒有資料時回傳 null
- */
-export function getMrtTransferMinutes(a, b) {
-  const t = load().mrt.transfers.find(([x, y]) => (x === a && y === b) || (x === b && y === a))
-  return t ? t[2] : null
-}
-
 /** 捷運站對應的公車站牌 UID */
 export const getBusStopsNearMrt = (id) => load().mrt.busLinks[id] ?? []
 
-// 建立捷運圖：站號 → [{ to, line }]（相鄰站）與 站號 → [站號]（不同站號的轉乘）
+// 建立捷運圖：站號 → [{ to, line }]（相鄰站）
 let graph = null
 function mrtGraph() {
   if (graph) return graph
-  const { mrt } = load()
   const ride = {}
-  const walk = {}
-  for (const [a, b, line] of mrt.edges) {
+  for (const [a, b, line] of load().mrt.edges) {
     ;(ride[a] ??= []).push({ to: b, line })
     ;(ride[b] ??= []).push({ to: a, line })
   }
-  for (const [a, b] of mrt.transfers) {
-    ;(walk[a] ??= []).push(b)
-    ;(walk[b] ??= []).push(a)
-  }
-  graph = { ride, walk }
+  graph = { ride }
   return graph
-}
-
-/**
- * 捷運最少站數路線
- * 站數 = 經過的車站數（含起點），轉乘站只算一次；站數相同時轉乘較少者優先
- * 例：新店區公所 → 丹鳳 = 綠 3 站 > 環狀 11 站 > 橘 3 站 = 17 站
- * 支線（蘆洲、小碧潭、新北投）在分岔站換車未計為轉乘
- * @param {string} fromID 起點站號
- * @param {string} toID 終點站號
- * @param {{maxTransfers?: number}} options 轉乘次數上限，避免為了少幾站而多次轉乘
- * @returns {{stations: number, transfers: number, legs: Array<{line, from, to, stations}>} | null}
- *   legs[i].stations：該段經過的站數（第一段含起點）
- */
-export function findMrtFewestStations(fromID, toID, { maxTransfers = Infinity } = {}) {
-  const { ride, walk } = mrtGraph()
-  if (!ride[fromID] || !ride[toID]) return null
-
-  // 狀態 = 站號 + 目前搭乘的路線 + 已轉乘次數；成本 = [站數, 轉乘數]
-  // 用簡單的優先佇列（資料量小，直接排序）
-  const key = (n) => `${n.id}|${n.line ?? ''}|${n.transfers}`
-  const start = { id: fromID, line: null, hops: 0, transfers: 0, prev: null }
-  const queue = [start]
-  const done = new Set()
-
-  while (queue.length > 0) {
-    queue.sort((a, b) => a.hops - b.hops || a.transfers - b.transfers)
-    const cur = queue.shift()
-    const k = key(cur)
-    if (done.has(k)) continue
-    done.add(k)
-
-    if (cur.id === toID) return toLegs(cur)
-
-    for (const e of ride[cur.id] ?? []) {
-      const changed = cur.line !== null && cur.line !== e.line
-      const transfers = cur.transfers + (changed ? 1 : 0)
-      if (transfers > maxTransfers) continue
-      queue.push({ id: e.to, line: e.line, hops: cur.hops + 1, transfers, prev: cur })
-    }
-    // 不同站號的轉乘（例如 G04 大坪林 → Y07 大坪林）不算站數
-    for (const to of walk[cur.id] ?? []) {
-      queue.push({ ...cur, id: to, prev: cur })
-    }
-  }
-  return null
-}
-
-// 把搜尋結果的鏈結轉成每段路線
-function toLegs(end) {
-  const steps = []
-  for (let n = end; n; n = n.prev) steps.unshift(n)
-
-  const legs = []
-  for (let i = 1; i < steps.length; i++) {
-    const a = steps[i - 1]
-    const b = steps[i]
-    if (b.hops === a.hops) continue // 轉乘步行，不是搭乘
-    const last = legs.at(-1)
-    if (last && last.line === b.line && last.to === a.id) {
-      last.to = b.id
-      last.stations += 1
-    } else {
-      legs.push({ line: b.line, from: a.id, to: b.id, stations: 1 })
-    }
-  }
-  if (legs.length > 0) legs[0].stations += 1 // 第一段含起點站
-  return { stations: end.hops + 1, transfers: end.transfers, legs }
-}
-
-/**
- * 依站名計算最少站數路線（同名多站號時，取所有組合中最好的）
- * @returns 同 findMrtFewestStations，找不到時回傳 null
- */
-export function findMrtFewestStationsByName(fromName, toName) {
-  let best = null
-  for (const a of findMrtStationIDs(fromName)) {
-    for (const b of findMrtStationIDs(toName)) {
-      const r = findMrtFewestStations(a, b)
-      if (
-        r &&
-        (!best ||
-          r.stations < best.stations ||
-          (r.stations === best.stations && r.transfers < best.transfers))
-      ) {
-        best = r
-      }
-    }
-  }
-  return best
 }
 
 /**
@@ -274,7 +176,7 @@ export function getMrtLineNeighbors(id, line) {
 }
 
 /**
- * 計算一段捷運路線的站數（用來比較 MaaS 建議路線與最少站數路線）
+ * 計算一段捷運路線的站數
  * @param {Array<{line: string, from: string, to: string}>} legs 每段的路線與上下車站號
  * @returns {number | null} 總站數（含起點）；某段無法在該路線上連通時回傳 null
  */

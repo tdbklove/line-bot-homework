@@ -5,7 +5,8 @@ import { searchPlace } from '../utils/placeQuery.js'
 import { omit } from '../utils/userStore.js'
 import { buildMyPlacesBubble, buildDestinationBubble, PLACE_SLOTS } from '../templates/places.js'
 import { flexMessage } from '../templates/flex.js'
-import { TEXT, textMessage, slotQuickReply } from './messages.js'
+import { findMrtStationIDs, getMrtStation } from '../utils/staticData.js'
+import { TEXT, textMessage, slotQuickReply, transferQuickReply } from './messages.js'
 
 const PENDING_MS = 10 * 60 * 1000 // 搜尋結果與待儲存地點 10 分鐘內有效
 const newId = () => randomUUID().slice(0, 8)
@@ -91,4 +92,30 @@ export async function savePlace(userId, pendingId, slot, { store, now }) {
     textMessage(TEXT.saved(label, name)),
     flexMessage('我的地點', buildMyPlacesBubble(places)),
   ]
+}
+
+const CLEAR_WORDS = new Set(['取消', '清除', '無'])
+
+/** 文字指令「轉乘站 <站名>」：詢問要用在哪個地點 */
+export function askTransfer(name) {
+  if (!name) return [textMessage(TEXT.askTransfer)]
+  if (CLEAR_WORDS.has(name)) return [textMessage(TEXT.askTransferSlot(), transferQuickReply(''))]
+  const id = findMrtStationIDs(name.replace('臺', '台'))[0]
+  if (!id) return [textMessage(TEXT.transferNotFound(name))]
+  return [textMessage(TEXT.askTransferSlot(getMrtStation(id).name), transferQuickReply(id))]
+}
+
+/** 快速回覆選地點：set_transfer:<slot>:<站號，空白代表取消> */
+export async function setTransfer(userId, slot, stationID, { store }) {
+  const label = slotLabel(slot)
+  if (!label) return [textMessage(TEXT.expired)]
+  const place = (await store.getPlaces(userId))[slot]
+  if (!place) return [textMessage(TEXT.slotEmpty(label))]
+
+  // 轉乘站跟著地點存；地點換掉時一起清除
+  const name = stationID ? getMrtStation(stationID)?.name : null
+  if (stationID && !name) return [textMessage(TEXT.expired)]
+  const { transfer: _old, ...rest } = place // eslint-disable-line no-unused-vars
+  await store.setPlace(userId, slot, name ? { ...rest, transfer: name } : rest)
+  return [textMessage(name ? TEXT.transferSaved(label, name) : TEXT.transferCleared(label))]
 }

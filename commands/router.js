@@ -14,6 +14,8 @@ const MY_PLACES_WORDS = new Set(['我的地點'])
 const SHARE_WORDS = new Set(['分享位置'])
 const GUIDE_WORDS = new Set(['使用說明', '說明', 'help'])
 
+const TRANSFER_COMMAND = /^(?:慣用)?轉乘站(?:[\s:：]+(.*))?$/
+
 const guide = () => [flexMessage('使用說明', buildGuideBubble())]
 
 async function onText(userId, text, deps) {
@@ -22,6 +24,8 @@ async function onText(userId, text, deps) {
   if (MY_PLACES_WORDS.has(t)) return places.showMyPlaces(userId, deps)
   if (SHARE_WORDS.has(t)) return [textMessage(TEXT.shareHint, locationQuickReply())]
   if (GUIDE_WORDS.has(t.toLowerCase())) return guide()
+  const transfer = t.match(TRANSFER_COMMAND)
+  if (transfer) return places.askTransfer(transfer[1]?.trim())
   if (!t) return []
   return places.searchAndAsk(userId, t, deps)
 }
@@ -48,6 +52,8 @@ async function onPostback(userId, data, deps) {
       return places.research(userId, deps)
     case 'save_place':
       return places.savePlace(userId, a, b, deps)
+    case 'set_transfer':
+      return places.setTransfer(userId, a, b, deps)
     default:
       return []
   }

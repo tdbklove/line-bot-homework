@@ -76,7 +76,7 @@ const segmentRow = (seg, lines) => ({
 /** 標頭副標：約 N 分・公車 x 段・捷運 y 段 */
 export function planSummary(plan) {
   const count = (kind) => plan.segments.filter((s) => s.kind === kind).length
-  const parts = [`約 ${plan.totalMinutes} 分${plan.estimated ? '（估算）' : ''}`]
+  const parts = [`約 ${plan.totalMinutes} 分`]
   if (count('bus')) parts.push(`公車 ${count('bus')} 段`)
   if (count('mrt')) parts.push(`捷運 ${count('mrt')} 段`)
   return parts.join('・')
@@ -93,9 +93,7 @@ function planBody(plan, destName) {
     })
 
   const notes = ['※ 等車時間為估計值']
-  if (plan.source === 'mrt-fewest-stations') {
-    notes.push(`※ 捷運站數最少的方案（共 ${plan.mrtStations} 站），時間為估算`)
-  }
+  if (plan.via) notes.push(`※ 在慣用轉乘站「${plan.via}」換車`)
   if (plan.longWalk) notes.push('※ 此方案步行時間較長')
 
   return body([
