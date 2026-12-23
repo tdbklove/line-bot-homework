@@ -20,7 +20,7 @@ export const TEXT = {
   askTransferSlot: (name) =>
     name ? `去哪裡時要在「${name}」換車？` : '要取消哪一個地點的慣用轉乘站？',
   transferSaved: (label, name) =>
-    `已設定：去${label}時，會多列一個搭捷運到「${name}」再換車的方案。`,
+    `已設定：去${label}時，會多列一個搭捷運到「${name}」再換車的方案；從${label}出發時，也會先到「${name}」搭捷運。`,
   transferCleared: (label) => `已取消${label}的慣用轉乘站。`,
   expired: '這個選項已經過期，請重新操作。',
   slotEmpty: (label) => `${label}還沒有設定，請到選單的「我的地點」設定。`,

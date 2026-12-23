@@ -1,7 +1,7 @@
 import { tdxGet } from './tdx.js'
 import { log } from '../utils/logger.js'
 import { meters } from '../utils/distance.js'
-import { metersToMrt } from '../utils/staticData.js'
+import { metersToMrt, normalizeMrtName } from '../utils/staticData.js'
 
 const NO_SERVICE_CODE = 40001
 
@@ -24,9 +24,11 @@ const hasMrt = (route) => (route.sections ?? []).some((s) => s.transport?.mode =
  * 呼叫 TDX MaaS 規劃大眾運輸路線（只負責呼叫 API，路線判斷在 utils/route.js）
  * @param {{lat: number, lon: number}} origin 起點
  * @param {{lat: number, lon: number}} destination 目的地
- * @param {{get?: Function, write?: Function, via?: {name: string, lat: number, lon: number}, now?: () => number}} [deps]
+ * @param {{get?: Function, write?: Function, via?: Station, boardAt?: Station, now?: () => number}} [deps]
  *   get、write：測試時可替換 API 呼叫與紀錄
- *   via：慣用轉乘站，另外查「搭捷運到這一站再換車」並加入結果
+ *   via：目的地的慣用轉乘站，另外查「搭捷運到這一站再換車」並加入結果
+ *   boardAt：出發地的慣用轉乘站，先到這一站再搭捷運
+ *   Station：{name, lat, lon}
  * @returns {Promise<{status: 'success' | 'no_route' | 'no_service', routes: object[], walkLimit: number, extraMrt?: number}>}
  *   no_service：目前時段沒有大眾運輸（例如已過末班車）
  *   walkLimit：查到路線時用的步行上限（分鐘）
@@ -36,7 +38,7 @@ const hasMrt = (route) => (route.sections ?? []).some((s) => s.transport?.mode =
 export default async function routing(origin, destination, deps = {}) {
   const [result, viaRoute] = await Promise.all([
     routeWithRetry(origin, destination, deps),
-    deps.via ? routeVia(origin, deps.via, destination, deps) : null,
+    routeVia(origin, destination, deps),
   ])
   if (viaRoute) {
     // MaaS 整趟查不到路線時，慣用轉乘站的走法仍然可以搭
@@ -82,50 +84,99 @@ async function addMrtRoutes(result, origin, destination, deps) {
 const toMs = (time) => Date.parse(`${time.slice(0, 19)}+08:00`)
 const toLocal = (ms) => new Date(ms + 8 * 3600 * 1000).toISOString().slice(0, 19)
 
+const STATION_WALK_MINUTES = 5 // 到轉乘站的捷運要在那一站下車，不要在別站下車再走過去
+const MAX_LATE_MS = 10 * 60 * 1000 // MaaS 會給幾分鐘前開走的捷運，順延到下一班；超過就不算
+
+const transitOf = (route) => route.sections.filter((s) => s.type === 'transit')
+const isMrt = (section) => section?.transport?.mode === 'MRT'
+const startsWithMrt = (route) => isMrt(transitOf(route)[0])
+const alightsAt = (station) => (route) => {
+  const last = transitOf(route).at(-1)
+  return isMrt(last) && normalizeMrtName(last.arrival?.place?.name ?? '') === station.name
+}
+
 /**
- * 分兩段查詢再接起來：起點 → 搭捷運到慣用轉乘站，轉乘站 → 目的地（從捷運到站的時間開始查）
- *   MaaS 查整趟時常常不給這種走法，但分開查兩段都有
+ * 要分段查詢的行程，沒有可用的慣用轉乘站時回傳空陣列
+ *   起點 →（出發地的轉乘站）→ 搭捷運 →（目的地的轉乘站）→ 目的地
+ */
+function viaLegs(origin, destination, { via, boardAt }) {
+  const near = (station) =>
+    meters(origin.lat, origin.lon, station.lat, station.lon) <= WALK_TO_MRT_METERS
+  if (via && near(via)) return [] // 已經在轉乘站附近：直接查整趟就好
+  // 已經在出發地的轉乘站、或兩邊設成同一站時，不用另外查到那一站的車
+  const board = boardAt && !near(boardAt) && boardAt.name !== via?.name ? boardAt : null
+  if (!via && !board) return []
+
+  const legs = []
+  if (board) legs.push({ from: origin, to: board })
+  if (via) {
+    const onlyMrt = board || metersToMrt(origin) <= WALK_TO_MRT_METERS
+    legs.push({
+      from: board ?? origin,
+      to: via,
+      transit: onlyMrt ? TRANSIT.mrt : TRANSIT.all,
+      lastWalk: STATION_WALK_MINUTES,
+      accept: alightsAt(via),
+    })
+    legs.push({ from: via, to: destination })
+  } else {
+    legs.push({ from: board, to: destination, accept: startsWithMrt })
+  }
+  return legs
+}
+
+/**
+ * 分段查詢再接起來，每一段都從上一段到站的時間開始查
+ *   MaaS 查整趟時常常不給這種走法，但分開查每一段都有
  * @returns {Promise<object | null>} 和 MaaS 相同格式的路線（多一個 via 站名），接不起來時為 null
  */
-async function routeVia(origin, via, destination, deps) {
-  // 已經在轉乘站附近：直接查整趟就好
-  if (meters(origin.lat, origin.lon, via.lat, via.lon) <= WALK_TO_MRT_METERS) return null
-  const walkLimit = WALK_LIMITS[0]
+async function routeVia(origin, destination, deps) {
+  const legs = viaLegs(origin, destination, deps)
+  if (!legs.length) return null
+
+  const now = (deps.now ?? Date.now)()
+  let time = now
+  let start = null
+  const sections = []
   try {
-    const now = (deps.now ?? Date.now)()
-    const transit = metersToMrt(origin) <= WALK_TO_MRT_METERS ? TRANSIT.mrt : TRANSIT.all
-    const toStation = await routeOnce(origin, via, walkLimit, deps, { ...EXTRA, transit })
-    const first = toStation.routes
-      .filter((r) => r.sections.findLast((s) => s.type === 'transit')?.transport?.mode === 'MRT')
-      .map((route) => {
-        // MaaS 會給幾分鐘前已經開走的班次，改搭下一班，時間往後順延
-        const late = Math.max(0, now - toMs(route.start_time))
-        return { route, start: toMs(route.start_time) + late, end: toMs(route.end_time) + late }
-      })
-      .sort((a, b) => a.end - b.end)[0]
-    if (!first) return null
+    for (const [i, leg] of legs.entries()) {
+      const { transit, lastWalk, accept = () => true } = leg
+      const options = { ...EXTRA, transit, lastWalk, ...(i > 0 ? { depart: toLocal(time) } : {}) }
+      const { routes } = await routeOnce(leg.from, leg.to, WALK_LIMITS[0], deps, options)
+      const best = routes
+        .filter(accept)
+        .map((route) => {
+          const late = Math.max(0, time - toMs(route.start_time))
+          return {
+            route,
+            late,
+            start: toMs(route.start_time) + late,
+            end: toMs(route.end_time) + late,
+          }
+        })
+        // 到站前就開走的公車搭不到；捷運班次密集，順延到下一班
+        .filter((c) => i === 0 || c.late === 0 || (startsWithMrt(c.route) && c.late <= MAX_LATE_MS))
+        .sort((a, b) => a.end - b.end)[0]
+      if (!best) return null
 
-    const depart = toLocal(first.end)
-    const toDest = await routeOnce(via, destination, walkLimit, deps, { ...EXTRA, depart })
-    const second = toDest.routes
-      .filter((r) => toMs(r.start_time) >= first.end) // 到站前就開走的班次搭不到
-      .sort((a, b) => toMs(a.end_time) - toMs(b.end_time))[0]
-    if (!second) return null
-
-    const wait = (toMs(second.start_time) - first.end) / 1000
-    return {
-      via: via.name,
-      start_time: toLocal(first.start),
-      end_time: second.end_time,
-      travel_time: (toMs(second.end_time) - first.start) / 1000,
-      sections: [
-        ...first.route.sections,
-        { type: 'waiting', travelSummary: { duration: wait } },
-        ...second.sections,
-      ],
+      if (i === 0) start = best.start
+      else
+        sections.push({ type: 'waiting', travelSummary: { duration: (best.start - time) / 1000 } })
+      sections.push(...best.route.sections)
+      time = best.end
     }
   } catch {
     return null // 錯誤已在 routeOnce 記錄；不影響整趟查詢的結果
+  }
+  return {
+    via: legs
+      .slice(1)
+      .map((leg) => leg.from.name)
+      .join('、'),
+    start_time: toLocal(start),
+    end_time: toLocal(time),
+    travel_time: (time - start) / 1000,
+    sections,
   }
 }
 
@@ -137,7 +188,10 @@ async function routeOnce(
   destination,
   walkLimit,
   { get = tdxGet, write = log } = {},
-  { transit = TRANSIT.all, depart, ...options } = { timeout: 20000, maxRetries: 1 },
+  { transit = TRANSIT.all, depart, lastWalk = walkLimit, ...options } = {
+    timeout: 20000,
+    maxRetries: 1,
+  },
 ) {
   // TDX 參數一律用逗號分隔的字串，不能傳陣列
   const params = {
@@ -153,7 +207,7 @@ async function routeOnce(
     first_mile_mode: 0,
     first_mile_time: walkLimit,
     last_mile_mode: 0,
-    last_mile_time: walkLimit,
+    last_mile_time: lastWalk,
     ...(depart ? { depart } : {}), // 沒有指定時從現在出發；只接受未來的時間
   }
 

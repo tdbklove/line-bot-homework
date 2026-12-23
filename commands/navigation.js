@@ -37,6 +37,9 @@ export const NEAR_STOP_METERS = 500
 // 離公車站牌這麼近就算已經在站牌，不用再傳站牌位置（GPS 誤差、站牌在對面或路口另一邊）
 export const AT_STOP_METERS = 100
 
+// 離常用地點多近，算是從那裡出發
+export const NEAR_PLACE_METERS = 800
+
 const distanceTo = (origin, place) =>
   place?.lat != null ? meters(origin.lat, origin.lon, place.lat, place.lon) : Infinity
 
@@ -77,12 +80,25 @@ export async function startNavigation(userId, slot, { store, now }) {
   return [textMessage(TEXT.navStart(dest.name), locationQuickReply())]
 }
 
-async function plan(origin, dest, deps) {
-  const via = dest.transfer ? getMrtStation(findMrtStationIDs(dest.transfer)[0]) : null
+const stationOf = (place) =>
+  place?.transfer ? getMrtStation(findMrtStationIDs(place.transfer)[0]) : null
+
+/** 從常用地點附近出發時，也使用那個地點的慣用轉乘站（例如從住家出發，先到住家的轉乘站搭捷運） */
+function departureStation(places, slot, origin) {
+  const from = PLACE_SLOTS.map((s) => s.key)
+    .filter((key) => key !== slot && places[key]?.transfer)
+    .map((key) => places[key])
+    .sort((a, b) => distanceTo(origin, a) - distanceTo(origin, b))[0]
+  return from && distanceTo(origin, from) <= NEAR_PLACE_METERS ? stationOf(from) : null
+}
+
+async function plan(origin, { dest, slot }, places, deps) {
+  const via = stationOf(dest)
+  const boardAt = departureStation(places, slot, origin)
   const result = await (deps.maas ?? maas)(
     origin,
     { lat: dest.lat, lon: dest.lon },
-    via ? { via } : {},
+    { ...(via ? { via } : {}), ...(boardAt ? { boardAt } : {}) },
   )
   if (result.status !== 'success') {
     console.log(`[路線規劃] ${dest.name}：${result.status}`)
@@ -229,7 +245,7 @@ export async function onLocation(userId, origin, deps) {
 
   let plans, noService
   try {
-    ;({ plans, noService } = await plan(origin, nav.dest, deps))
+    ;({ plans, noService } = await plan(origin, nav, await store.getPlaces(userId), deps))
   } catch {
     return [textMessage(TEXT.routeFailed, locationQuickReply())]
   }
