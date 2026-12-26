@@ -96,6 +96,20 @@ export function findNearbyStops(lat, lon, radius = DEFAULT_RADIUS) {
 
 // ---------- 公車路線 ----------
 
+let savedRouteNames = null // 整理過一次就存在這裡
+
+/** 台北和新北有沒有這條公車路線，用來找出已經停駛的公車 */
+export function hasBusRoute(routeName) {
+  if (!savedRouteNames) {
+    savedRouteNames = new Set()
+    for (const route of load().busRoutes.values()) {
+      savedRouteNames.add(route.routeName)
+      savedRouteNames.add(route.subRouteName) // 例如「624綠野香坡」這種支線名稱
+    }
+  }
+  return savedRouteNames.has(routeName)
+}
+
 /** 從上車站往後找第一個可以下車的站，回傳它是第幾站；找不到時是 -1 */
 function findAlightIndex(route, boardIndex, alightUIDs) {
   for (let i = boardIndex + 1; i < route.stops.length; i++) {

@@ -5,6 +5,7 @@
 
 import { tdxGet } from './tdx.js'
 import { log } from '../utils/logger.js'
+import { hasBusRoute } from '../utils/staticData.js'
 
 const NO_SERVICE_CODE = 40001 // TDX 的錯誤代碼，實際測試是「現在沒有車可以搭」
 
@@ -14,6 +15,44 @@ export const MRT_ONLY = '6'
 
 // 額外的查詢最多等 10 秒，失敗也不重試，因為使用者正在等回覆
 export const EXTRA_QUERY = { timeout: 10 * 1000, maxRetries: 0 }
+
+// ---------- 剔除停駛的公車 ----------
+// MaaS 的資料比較舊，會給已經停駛的公車（例如 2023 年停駛的 248），所以要自己檢查
+
+/**
+ * 這一段是不是已經停駛的公車：台北或新北的公車，但是站牌資料裡沒有這條路線
+ * 公路客運和其他縣市的公車本來就不在我們的資料裡，無法判斷，所以不檢查
+ */
+function isStoppedBus(section) {
+  if (section.type !== 'transit' || section.transport?.mode !== 'Bus') return false
+
+  const agencyID = section.agency?.agency_id ?? '' // 業者編號，例如 TPE_0907
+  const isLocalBus = agencyID.startsWith('TPE_') || agencyID.startsWith('NWT_') // 台北、新北
+  if (!isLocalBus) return false
+
+  const routeName = section.transport.shortName || section.transport.name
+  return !hasBusRoute(routeName)
+}
+
+/** 去掉有搭到停駛公車的路線，並在 Logs 顯示去掉了哪些公車 */
+function removeStoppedBuses(routes) {
+  const usableRoutes = []
+  const stoppedNames = new Set() // Set 不會重複，同一條公車只顯示一次
+  for (const route of routes) {
+    const stoppedBus = (route.sections ?? []).find(isStoppedBus)
+    if (stoppedBus) {
+      stoppedNames.add(stoppedBus.transport.shortName || stoppedBus.transport.name)
+    } else {
+      usableRoutes.push(route)
+    }
+  }
+  if (stoppedNames.size > 0) {
+    console.log(`[路線規劃] 剔除停駛的公車：${[...stoppedNames].join('、')}`)
+  }
+  return usableRoutes
+}
+
+// ---------- 查詢 ----------
 
 /** 組合要傳給 MaaS 的查詢條件 */
 function buildParams(origin, destination, options) {
@@ -87,7 +126,7 @@ export async function requestRoutes(origin, destination, options, tools = {}) {
 
   try {
     const data = await get('/maas/routing', params, requestSettings)
-    const routes = data?.data?.routes ?? []
+    const routes = removeStoppedBuses(data?.data?.routes ?? [])
     const status = routes.length > 0 ? 'success' : 'no_route'
     await write('maas', { params, status, resultCount: routes.length, results: data })
     return { status: status, routes: routes }
