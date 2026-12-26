@@ -1,202 +1,273 @@
-// 靜態資料查詢：載入 db/index/ 的索引，提供站牌、路線、捷運站數的查詢函式
-// 索引由 utils/buildIndex.js 產生；只讀不寫
+// 查詢不常變動的資料：公車站牌、公車路線、捷運站、捷運路線
+//
+// 資料來自 db/index/ 資料夾裡的三個檔案（由 utils/buildIndex.js 產生），這裡只讀取，不會修改。
+
 import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { meters } from './distance.js'
 
 const INDEX_DIR = fileURLToPath(new URL('../db/index/', import.meta.url))
+const DEFAULT_RADIUS = 300 // 沒有指定範圍時，找 300 公尺內的站牌
 
-let data = null
+// ---------- 載入資料 ----------
+
+let savedData = null // 讀過一次就存在這裡，不用每次重新讀檔
+
+/** 讀取一個 JSON 檔 */
+function readIndexFile(filename) {
+  return JSON.parse(fs.readFileSync(INDEX_DIR + filename, 'utf8'))
+}
 
 /**
- * 載入索引（只在第一次呼叫時讀檔）
- * 找不到索引時丟出錯誤，提示先執行 npm run build-index
+ * 載入所有資料，只有第一次會真的讀檔
+ * @returns {{busRoutes: Map, busStops: object, mrt: object}}
+ *   busRoutes：路線編號 → 路線；busStops：站牌編號 → 站牌；mrt：捷運的車站、路線等資料
  */
 export function load() {
-  if (data) return data
+  if (savedData) return savedData
+
   try {
-    const read = (f) => JSON.parse(fs.readFileSync(INDEX_DIR + f, 'utf8'))
-    const busRoutes = read('busRoutes.json')
-    data = {
-      busRoutes: new Map(busRoutes.map((r) => [r.id, r])),
-      busStops: read('busStops.json'),
-      mrt: read('mrt.json'),
+    // 把路線做成 Map（像字典），之後用編號就能馬上找到
+    const busRoutes = new Map()
+    for (const route of readIndexFile('busRoutes.json')) {
+      busRoutes.set(route.id, route)
+    }
+    savedData = {
+      busRoutes: busRoutes,
+      busStops: readIndexFile('busStops.json'),
+      mrt: readIndexFile('mrt.json'),
     }
   } catch (error) {
     throw new Error(`靜態資料索引讀取失敗，請先執行 npm run build-index（${error.message}）`, {
-      cause: error,
+      cause: error, // 保留原本的錯誤，方便查原因
     })
   }
-  return data
+  return savedData
 }
 
-// ---------- 公車 ----------
+// ---------- 公車站牌 ----------
+
+/** 排序用：距離近的排前面，沒有距離的當作 0 */
+function compareDistance(a, b) {
+  return (a.distance ?? 0) - (b.distance ?? 0)
+}
 
 /**
- * 依站名找站牌（完全相同的站名）
+ * 用站名找站牌，站名要完全一樣。同一個站名通常有好幾個站牌（馬路兩邊各一個）
  * @param {string} name 站名
- * @param {{lat?: number, lon?: number, radius?: number}} near 有給座標時，只回傳半徑內的站牌
- * @returns {Array<{uid: string, name: string, lat: number, lon: number, distance?: number}>}
+ * @param {{lat?: number, lon?: number, radius?: number}} [near] 有給座標時，只找附近的站牌
+ * @returns {Array<{uid, name, lat, lon, distance?}>} uid 是站牌編號，distance 是距離（公尺）
  */
-export function findStopsByName(name, { lat, lon, radius = 300 } = {}) {
-  const { busStops } = load()
+export function findStopsByName(name, near = {}) {
+  const { lat, lon, radius = DEFAULT_RADIUS } = near
+  const hasPosition = lat != null && lon != null // != null 代表不是 null 也不是 undefined
+  const busStops = load().busStops
+
   const result = []
-  for (const [uid, s] of Object.entries(busStops)) {
-    if (s.name !== name) continue
-    if (lat != null && lon != null) {
-      const d = meters(lat, lon, s.lat, s.lon)
-      if (d > radius) continue
-      result.push({ uid, ...s, distance: Math.round(d) })
-    } else {
-      result.push({ uid, ...s })
+  for (const uid in busStops) {
+    const stop = busStops[uid]
+    if (stop.name !== name) continue
+
+    if (!hasPosition) {
+      result.push({ uid: uid, ...stop })
+      continue
+    }
+    const distance = meters(lat, lon, stop.lat, stop.lon)
+    if (distance <= radius) {
+      result.push({ uid: uid, ...stop, distance: Math.round(distance) })
     }
   }
-  return result.sort((a, b) => (a.distance ?? 0) - (b.distance ?? 0))
+  return result.sort(compareDistance)
 }
 
-/**
- * 找座標附近的站牌，依距離由近到遠
- * @returns {Array<{uid: string, name: string, lat: number, lon: number, distance: number}>}
- */
-export function findNearbyStops(lat, lon, radius = 300) {
-  const { busStops } = load()
+/** 找出某個座標附近的所有站牌，近的排前面 */
+export function findNearbyStops(lat, lon, radius = DEFAULT_RADIUS) {
+  const busStops = load().busStops
   const result = []
-  for (const [uid, s] of Object.entries(busStops)) {
-    const d = meters(lat, lon, s.lat, s.lon)
-    if (d <= radius) result.push({ uid, ...s, distance: Math.round(d) })
+  for (const uid in busStops) {
+    const stop = busStops[uid]
+    const distance = meters(lat, lon, stop.lat, stop.lon)
+    if (distance <= radius) {
+      result.push({ uid: uid, ...stop, distance: Math.round(distance) })
+    }
   }
-  return result.sort((a, b) => a.distance - b.distance)
+  return result.sort(compareDistance)
+}
+
+// ---------- 公車路線 ----------
+
+/** 從上車站往後找第一個可以下車的站，回傳它是第幾站；找不到時是 -1 */
+function findAlightIndex(route, boardIndex, alightUIDs) {
+  for (let i = boardIndex + 1; i < route.stops.length; i++) {
+    if (alightUIDs.includes(route.stops[i])) return i
+  }
+  return -1
 }
 
 /**
- * 一班可達：找出從上車站牌搭到下車站牌的所有公車
- * 同一子路線、同一方向，下車站在上車站之後（以站序陣列索引判斷，不用 StopSequence）
- * 對向站牌是不同的 StopUID，方向相反的路線會因順序不符被排除
- * @param {string[]} boardUIDs 上車站牌候選（例如同名、同路口的站牌）
- * @param {string[]} alightUIDs 下車站牌候選
+ * 找出不用轉乘、可以從上車站直接搭到下車站的公車
+ *
+ * route.stops 是這條路線依序經過的站牌，下車站要排在上車站後面才搭得到。
+ * 反方向的公車順序相反，所以會自動被排除。
+ *
+ * @param {string[]} boardUIDs 可以上車的站牌編號
+ * @param {string[]} alightUIDs 可以下車的站牌編號
  * @returns {Array<{routeId, routeName, subRouteName, direction, destination, boardUID, alightUID, stopCount}>}
- *   stopCount = 下車站索引 − 上車站索引（搭乘經過的站數）；同一子路線只留站數最少的組合
+ *   direction 是去程或回程、destination 是終點站、stopCount 是要搭幾站；站數少的排前面
  */
 export function findBusRoutesBetween(boardUIDs, alightUIDs) {
   const { busStops, busRoutes } = load()
-  const alightSet = new Set(alightUIDs)
-  const best = new Map()
+  const bestByRoute = new Map() // 路線編號 → 站數最少的搭法
 
   for (const boardUID of boardUIDs) {
-    for (const routeId of busStops[boardUID]?.routes ?? []) {
+    const routeIds = busStops[boardUID]?.routes ?? [] // 會經過這個站牌的路線
+    for (const routeId of routeIds) {
       const route = busRoutes.get(routeId)
-      const boardIdx = route.stops.indexOf(boardUID)
-      // 從上車站之後找第一個符合的下車站
-      const alightIdx = route.stops.findIndex((uid, i) => i > boardIdx && alightSet.has(uid))
-      if (alightIdx === -1) continue
+      const boardIndex = route.stops.indexOf(boardUID)
+      const alightIndex = findAlightIndex(route, boardIndex, alightUIDs)
+      if (alightIndex === -1) continue // 這條路線到不了
 
-      const stopCount = alightIdx - boardIdx
-      const old = best.get(routeId)
-      if (!old || stopCount < old.stopCount) {
-        best.set(routeId, {
-          routeId,
-          routeName: route.routeName,
-          subRouteName: route.subRouteName,
-          direction: route.direction,
-          destination: route.destination,
-          boardUID,
-          alightUID: route.stops[alightIdx],
-          stopCount,
-        })
-      }
+      const stopCount = alightIndex - boardIndex
+      const currentBest = bestByRoute.get(routeId)
+      if (currentBest && currentBest.stopCount <= stopCount) continue // 原本的比較好
+
+      bestByRoute.set(routeId, {
+        routeId: routeId,
+        routeName: route.routeName,
+        subRouteName: route.subRouteName,
+        direction: route.direction,
+        destination: route.destination,
+        boardUID: boardUID,
+        alightUID: route.stops[alightIndex],
+        stopCount: stopCount,
+      })
     }
   }
 
-  return [...best.values()].sort((a, b) => a.stopCount - b.stopCount)
+  const result = [...bestByRoute.values()]
+  return result.sort((a, b) => a.stopCount - b.stopCount)
 }
 
-// ---------- 捷運 ----------
+// ---------- 捷運站 ----------
+// 每個捷運站都有站號，例如大坪林是 G04（松山新店線）和 Y07（環狀線），英文字母代表路線
 
 /**
- * 捷運站名統一：去掉「捷運」前綴與「站」後綴（OpenFun 的站名有「站」，TDX 沒有）
- * 「台北車站」的「站」是站名的一部分，不去掉
+ * 統一捷運站名的寫法：去掉前面的「捷運」和後面的「站」
+ * 「捷運大坪林站」和「大坪林」都會變成「大坪林」
  */
-export const normalizeMrtName = (name) => name.replace(/^捷運/, '').replace(/(?<!車)站$/, '')
+export function normalizeMrtName(name) {
+  const withoutPrefix = name.replace(/^捷運/, '')
+  // (?<!車) 的意思是前面不能是「車」，因為「台北車站」的「站」是站名的一部分，不能去掉
+  return withoutPrefix.replace(/(?<!車)站$/, '')
+}
 
-/**
- * 依站名找捷運站號（同名可能有多個，例如大坪林 G04、Y07）
- * @returns {string[]} 站號
- */
+/** 用站名找站號，轉乘站會有好幾個，例如大坪林是 ['G04', 'Y07'] */
 export function findMrtStationIDs(name) {
-  const { mrt } = load()
-  const key = normalizeMrtName(name)
-  return Object.entries(mrt.stations)
-    .filter(([, s]) => s.name === key)
-    .map(([id]) => id)
-}
-
-/** 離某個位置最近的捷運站距離（公尺）；不含機場捷運 */
-export const metersToMrt = ({ lat, lon }) =>
-  Math.min(...Object.values(load().mrt.stations).map((s) => meters(lat, lon, s.lat, s.lon)))
-
-/** 站號查站點資料（站名、路線、座標） */
-export const getMrtStation = (id) => load().mrt.stations[id] ?? null
-
-/** 路線查名稱與顏色 */
-export const getMrtLine = (lineID) => load().mrt.lines[lineID] ?? null
-
-/** 路線名稱查路線代號，例如「松山新店線」→ G；找不到（例如機場捷運）回傳 null */
-export function findMrtLineID(lineName) {
-  const entry = Object.entries(load().mrt.lines).find(([, l]) => l.name === lineName)
-  return entry ? entry[0] : null
-}
-
-/** 捷運站對應的公車站牌 UID */
-export const getBusStopsNearMrt = (id) => load().mrt.busLinks[id] ?? []
-
-// 建立捷運圖：站號 → [{ to, line }]（相鄰站）
-let graph = null
-function mrtGraph() {
-  if (graph) return graph
-  const ride = {}
-  for (const [a, b, line] of load().mrt.edges) {
-    ;(ride[a] ??= []).push({ to: b, line })
-    ;(ride[b] ??= []).push({ to: a, line })
+  const stations = load().mrt.stations
+  const targetName = normalizeMrtName(name)
+  const stationIDs = []
+  for (const stationID in stations) {
+    if (stations[stationID].name === targetName) stationIDs.push(stationID)
   }
-  graph = { ride }
-  return graph
+  return stationIDs
 }
 
+/** 用站號找車站資料（站名、路線、座標），找不到時回傳 null */
+export function getMrtStation(stationID) {
+  return load().mrt.stations[stationID] ?? null
+}
+
+/** 某個座標離最近的捷運站有幾公尺，不包含機場捷運 */
+export function metersToMrt({ lat, lon }) {
+  let shortest = Infinity // Infinity 是無限大，第一次比較一定會被換掉
+  for (const station of Object.values(load().mrt.stations)) {
+    const distance = meters(lat, lon, station.lat, station.lon)
+    if (distance < shortest) shortest = distance
+  }
+  return shortest
+}
+
+/** 捷運站附近的公車站牌編號 */
+export function getBusStopsNearMrt(stationID) {
+  return load().mrt.busLinks[stationID] ?? []
+}
+
+// ---------- 捷運路線 ----------
+
+/** 用路線代號找路線的名稱和顏色，例如 G 是松山新店線；找不到時回傳 null */
+export function getMrtLine(lineID) {
+  return load().mrt.lines[lineID] ?? null
+}
+
+/** 用路線名稱找代號，例如「松山新店線」是 G；找不到（例如機場捷運）時回傳 null */
+export function findMrtLineID(lineName) {
+  const lines = load().mrt.lines
+  for (const lineID in lines) {
+    if (lines[lineID].name === lineName) return lineID
+  }
+  return null
+}
+
+let savedNeighbors = null // 整理過一次就存在這裡
+
 /**
- * 同一路線上兩站相距幾站（沿路線行駛），無法連通時回傳 null
+ * 整理每個捷運站的隔壁站
+ * @returns {object} 站號 → [{ to: 隔壁站的站號, line: 路線 }]
  */
-export function mrtHops(line, a, b) {
-  const n = countMrtStations([{ line, from: a, to: b }])
-  return n == null ? null : n - 1
+function getNeighborMap() {
+  if (savedNeighbors) return savedNeighbors
+
+  savedNeighbors = {}
+  // edges 的每一筆是 [站號, 隔壁站的站號, 路線]
+  for (const [stationA, stationB, line] of load().mrt.edges) {
+    if (!savedNeighbors[stationA]) savedNeighbors[stationA] = []
+    if (!savedNeighbors[stationB]) savedNeighbors[stationB] = []
+    savedNeighbors[stationA].push({ to: stationB, line: line })
+    savedNeighbors[stationB].push({ to: stationA, line: line })
+  }
+  return savedNeighbors
 }
 
-/** 同一路線上的相鄰站號 */
-export function getMrtLineNeighbors(id, line) {
-  return (mrtGraph().ride[id] ?? []).filter((e) => e.line === line).map((e) => e.to)
+/** 找出同一條路線上的隔壁站，回傳站號 */
+export function getMrtLineNeighbors(stationID, line) {
+  const neighbors = getNeighborMap()[stationID] ?? []
+  const sameLine = neighbors.filter((neighbor) => neighbor.line === line)
+  return sameLine.map((neighbor) => neighbor.to)
 }
 
 /**
- * 計算一段捷運路線的站數
- * @param {Array<{line: string, from: string, to: string}>} legs 每段的路線與上下車站號
- * @returns {number | null} 總站數（含起點）；某段無法在該路線上連通時回傳 null
+ * 計算同一條路線上，兩站之間要搭幾站
+ *
+ * 做法是從起點一圈一圈往外找：先找隔壁站（1 站），再找隔壁的隔壁（2 站），直到找到終點。
+ *
+ * @returns {number | null} 站數，同一站是 0；這條路線到不了時是 null
+ */
+export function mrtHops(line, fromID, toID) {
+  const hopsTo = { [fromID]: 0 } // 站號 → 從起點過去要幾站。[fromID] 是用變數當欄位名稱
+  const waiting = [fromID] // 等著往外找的車站
+
+  while (waiting.length > 0) {
+    const stationID = waiting.shift() // shift() 會拿走第一個
+    for (const neighborID of getMrtLineNeighbors(stationID, line)) {
+      if (hopsTo[neighborID] !== undefined) continue // 已經找過了
+      hopsTo[neighborID] = hopsTo[stationID] + 1
+      waiting.push(neighborID)
+    }
+  }
+  return hopsTo[toID] ?? null
+}
+
+/**
+ * 計算一趟捷運總共經過幾站，包含起點
+ * @param {Array<{line: string, from: string, to: string}>} legs 每一段的路線和上下車站號
+ * @returns {number | null} 站數；有任何一段到不了時是 null
  */
 export function countMrtStations(legs) {
-  const { ride } = mrtGraph()
-  let total = 1
+  let total = 1 // 起點也算一站
   for (const leg of legs) {
-    // 只沿著同一路線找最短距離
-    const dist = { [leg.from]: 0 }
-    const queue = [leg.from]
-    while (queue.length > 0) {
-      const id = queue.shift()
-      for (const e of ride[id] ?? []) {
-        if (e.line !== leg.line || dist[e.to] != null) continue
-        dist[e.to] = dist[id] + 1
-        queue.push(e.to)
-      }
-    }
-    if (dist[leg.to] == null) return null
-    total += dist[leg.to]
+    const hops = mrtHops(leg.line, leg.from, leg.to)
+    if (hops === null) return null
+    total += hops
   }
   return total
 }

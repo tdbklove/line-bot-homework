@@ -1,6 +1,8 @@
-// 由 db/ 的 TDX 原始資料產生精簡索引，存到 db/index/
-// 執行方式：npm run build-index（npm run update-static 完成後也會自動執行）
-// 原始檔約 80MB，機器人執行時只載入這裡產生的索引
+// 把 TDX 下載的原始資料整理成精簡的版本，存到 db/index/
+//
+// 執行方式：npm run build-index（執行 npm run update-static 之後會自動執行）
+// 原始資料大約 80 MB，機器人只需要其中一小部分，整理過後載入比較快。
+
 import fs from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { meters } from './distance.js'
@@ -8,171 +10,230 @@ import { meters } from './distance.js'
 const DB_DIR = fileURLToPath(new URL('../db/', import.meta.url))
 const INDEX_DIR = DB_DIR + 'index/'
 
-// 捷運站與公車站對應的距離門檻（公尺）
-const BUS_MRT_LINK_METERS = 150
+const NEAR_MRT_METERS = 150 // 公車站牌離捷運站 150 公尺內，算是在捷運站旁邊
+const SAME_NAME_METERS = 1000 // 站名有「捷運XX站」時，1 公里內都算（避免找到外縣市同名的站）
 
-const readJson = async (filename) => JSON.parse(await fs.readFile(DB_DIR + filename, 'utf8'))
+// ---------- 讀寫檔案 ----------
 
-// 先寫暫存檔再 rename，寫到一半中斷也不會弄壞舊檔
-async function writeJson(filename, data) {
-  const target = INDEX_DIR + filename
-  await fs.writeFile(`${target}.tmp`, JSON.stringify(data), 'utf8')
-  await fs.rename(`${target}.tmp`, target)
+/** 讀取 db/ 裡的 JSON 檔 */
+async function readJson(filename) {
+  return JSON.parse(await fs.readFile(DB_DIR + filename, 'utf8'))
 }
 
-const round = (n) => Math.round(n * 1e6) / 1e6
+/** 寫入 JSON 檔。先寫到暫存檔再改名，寫到一半中斷也不會弄壞舊的檔案 */
+async function writeJson(filename, data) {
+  const targetPath = INDEX_DIR + filename
+  const temporaryPath = `${targetPath}.tmp`
+  await fs.writeFile(temporaryPath, JSON.stringify(data), 'utf8')
+  await fs.rename(temporaryPath, targetPath)
+}
+
+/** 座標只留到小數第 6 位（誤差約 0.1 公尺），檔案會小很多 */
+function roundCoordinate(value) {
+  return Math.round(value * 1e6) / 1e6 // 1e6 就是 1000000
+}
+
+// ---------- 公車 ----------
 
 /**
- * 公車索引
- * routes：每條子路線、每個方向一筆，stops 是站牌 UID 陣列，陣列索引就是站序
- * stops：站牌 UID → 站名、座標、經過的子路線 id
+ * 整理公車資料
+ * @param {object} stopOfRoute 縣市 → 路線陣列，每條路線有依序經過的站牌
+ * @returns {{routes: object[], stops: object}}
+ *   routes：每條路線的每個方向各一筆；stops：站牌編號 → 站牌資料
  */
 function buildBus(stopOfRoute) {
   const routes = []
   const stops = {}
 
-  for (const city of Object.keys(stopOfRoute)) {
-    for (const r of stopOfRoute[city]) {
-      const id = `${r.SubRouteUID}_${r.Direction}`
-      const stopUIDs = r.Stops.map((s) => s.StopUID)
+  for (const city in stopOfRoute) {
+    for (const row of stopOfRoute[city]) {
+      const routeId = `${row.SubRouteUID}_${row.Direction}` // 去程和回程要分開
+      const lastStop = row.Stops.at(-1)
 
       routes.push({
-        id,
-        routeUID: r.RouteUID,
-        routeName: r.RouteName.Zh_tw,
-        subRouteName: r.SubRouteName.Zh_tw,
-        direction: r.Direction,
-        city,
-        // 方向文字：TDX Headsign 全部為空，用最後一站
-        destination: r.Stops.at(-1)?.StopName.Zh_tw ?? '',
-        stops: stopUIDs,
+        id: routeId,
+        routeUID: row.RouteUID,
+        routeName: row.RouteName.Zh_tw,
+        subRouteName: row.SubRouteName.Zh_tw,
+        direction: row.Direction,
+        city: city,
+        destination: lastStop?.StopName.Zh_tw ?? '', // 用最後一站當作「往哪裡」
+        stops: row.Stops.map((stop) => stop.StopUID),
       })
 
-      for (const s of r.Stops) {
-        stops[s.StopUID] ??= {
-          name: s.StopName.Zh_tw,
-          lat: round(s.StopPosition.PositionLat),
-          lon: round(s.StopPosition.PositionLon),
-          stationID: s.StationID ?? null,
-          city,
-          routes: [],
-        }
-        stops[s.StopUID].routes.push(id)
-      }
-    }
-  }
-
-  return { routes, stops }
-}
-
-// 站號拆成字首與數字：G03A → { prefix: 'G', num: 3, suffix: 'A' }
-const parseStationID = (id) => {
-  const m = /^([A-Z]+)(\d+)([A-Z]?)$/.exec(id)
-  return m ? { prefix: m[1], num: Number(m[2]), suffix: m[3] } : null
-}
-
-/**
- * 捷運索引
- * lines：路線名稱與顏色
- * stations：站號 → 站名、所屬路線、座標
- * edges：同一路線相鄰兩站 [站號, 站號, 路線]，用來計算站數
- * transfers：不同站號之間的轉乘 [站號, 站號, 轉乘分鐘, 是否站內轉乘]
- */
-function buildMrt(mrtLine, mrtStation, mrtStationOfLine, mrtLineTransfer) {
-  const lines = {}
-  for (const op of Object.keys(mrtLine)) {
-    for (const l of mrtLine[op]) {
-      lines[l.LineID] = { name: l.LineName.Zh_tw, color: l.LineColor, operator: op }
-    }
-  }
-
-  const stations = {}
-  for (const op of Object.keys(mrtStation)) {
-    for (const s of mrtStation[op]) {
-      stations[s.StationID] = {
-        name: s.StationName.Zh_tw,
-        line: parseStationID(s.StationID)?.prefix ?? null,
-        lat: round(s.StationPosition.PositionLat),
-        lon: round(s.StationPosition.PositionLon),
-        address: s.StationAddress ?? '',
-      }
-    }
-  }
-
-  const allTransfers = Object.values(mrtLineTransfer).flat()
-
-  // 同一路線自己轉乘自己（例如 O12 → O12）代表支線分岔站：G03 小碧潭、O12 蘆洲、R22 新北投
-  const junctions = {}
-  for (const t of allTransfers) {
-    if (t.FromStationID === t.ToStationID) junctions[t.FromLineID] = t.FromStationID
-  }
-
-  const edges = []
-  for (const op of Object.keys(mrtStationOfLine)) {
-    for (const l of mrtStationOfLine[op]) {
-      const list = [...l.Stations].sort((a, b) => a.Sequence - b.Sequence)
-      let prev = null
-      for (const s of list) {
-        const cur = parseStationID(s.StationID)
-        if (prev && cur) {
-          if (cur.suffix) {
-            // G03A、R22A：接到同號的主線站
-            edges.push([`${cur.prefix}${String(cur.num).padStart(2, '0')}`, s.StationID, l.LineID])
-          } else if (!prev.parsed.suffix && cur.num === prev.parsed.num + 1) {
-            edges.push([prev.id, s.StationID, l.LineID])
-          } else if (junctions[l.LineID]) {
-            // 站號跳號（例如 O21 → O50），代表支線開頭，接到分岔站
-            edges.push([junctions[l.LineID], s.StationID, l.LineID])
+      for (const stop of row.Stops) {
+        // 第一次遇到這個站牌，先建立資料
+        if (!stops[stop.StopUID]) {
+          stops[stop.StopUID] = {
+            name: stop.StopName.Zh_tw,
+            lat: roundCoordinate(stop.StopPosition.PositionLat),
+            lon: roundCoordinate(stop.StopPosition.PositionLon),
+            stationID: stop.StationID ?? null,
+            city: city,
+            routes: [],
           }
         }
-        prev = { id: s.StationID, parsed: cur }
+        // 記下這條路線會經過這個站牌
+        stops[stop.StopUID].routes.push(routeId)
       }
     }
   }
+  return { routes: routes, stops: stops }
+}
 
-  // 轉乘只保留不同站號的組合（A→B 與 B→A 只留一筆）
-  const seen = new Set()
-  const transfers = []
-  for (const t of allTransfers) {
-    if (t.FromStationID === t.ToStationID) continue
-    const key = [t.FromStationID, t.ToStationID].sort().join('-')
-    if (seen.has(key)) continue
-    seen.add(key)
-    // TransferTime 的數值是 1–11，視為分鐘
-    transfers.push([t.FromStationID, t.ToStationID, t.TransferTime, t.IsOnSiteTransfer === 1])
+// ---------- 捷運 ----------
+// 下面的 operator 是營運公司：TRTC 台北捷運、NTMC 新北捷運
+
+/** 把站號拆開，例如 G03A 會變成 { prefix: 'G', number: 3, suffix: 'A' } */
+function parseStationID(stationID) {
+  const match = /^([A-Z]+)(\d+)([A-Z]?)$/.exec(stationID)
+  if (match === null) return null
+  return { prefix: match[1], number: Number(match[2]), suffix: match[3] }
+}
+
+/** 整理捷運路線：路線代號 → 名稱、顏色、營運公司 */
+function buildMrtLines(mrtLine) {
+  const lines = {}
+  for (const operator in mrtLine) {
+    for (const row of mrtLine[operator]) {
+      lines[row.LineID] = {
+        name: row.LineName.Zh_tw,
+        color: row.LineColor,
+        operator: operator,
+      }
+    }
   }
+  return lines
+}
 
-  return { lines, stations, edges, transfers, junctions }
+/** 整理捷運站：站號 → 站名、路線、座標、地址 */
+function buildMrtStations(mrtStation) {
+  const stations = {}
+  for (const operator in mrtStation) {
+    for (const row of mrtStation[operator]) {
+      stations[row.StationID] = {
+        name: row.StationName.Zh_tw,
+        line: parseStationID(row.StationID)?.prefix ?? null,
+        lat: roundCoordinate(row.StationPosition.PositionLat),
+        lon: roundCoordinate(row.StationPosition.PositionLon),
+        address: row.StationAddress ?? '',
+      }
+    }
+  }
+  return stations
 }
 
 /**
- * 捷運站與公車站對應：站名含「捷運XX站」，或距離 ≤ 150 公尺
- * 回傳：捷運站號 → 公車站牌 UID 陣列
+ * 找出支線的分岔站：路線代號 → 站號
+ * TDX 的轉乘資料裡，「自己轉乘自己」（例如 O12 → O12）就是分岔站
  */
-function buildBusMrtLinks(mrtStations, busStops) {
-  const links = {}
-  const stopEntries = Object.entries(busStops)
+function findJunctions(transferRows) {
+  const junctions = {}
+  for (const row of transferRows) {
+    if (row.FromStationID === row.ToStationID) {
+      junctions[row.FromLineID] = row.FromStationID
+    }
+  }
+  return junctions
+}
 
-  for (const [mrtID, m] of Object.entries(mrtStations)) {
-    const nameKey = `捷運${m.name}站`
-    links[mrtID] = stopEntries
-      .filter(([, s]) => {
-        const d = meters(m.lat, m.lon, s.lat, s.lon)
-        // 站名比對也限制 1 公里內，避免外縣市同名站牌
-        return d <= BUS_MRT_LINK_METERS || (s.name.includes(nameKey) && d <= 1000)
-      })
-      .map(([uid]) => uid)
+/** 找出這一站在路線上要接到哪一站，沒有時回傳 null */
+function findPreviousStation(current, previous, junction) {
+  if (current.parsed.suffix !== '') {
+    // G03A、R22A 這種支線站，接到號碼相同的主線站（G03、R22）
+    const number = String(current.parsed.number).padStart(2, '0') // 3 補成 03
+    return `${current.parsed.prefix}${number}`
+  }
+
+  const isNextNumber = current.parsed.number === previous.parsed.number + 1
+  if (previous.parsed.suffix === '' && isNextNumber) return previous.id // 號碼連續，接到上一站
+
+  // 號碼跳號（例如 O21 之後是 O50），代表是支線的第一站，接到分岔站
+  return junction ?? null
+}
+
+/** 找出所有相鄰的兩站，每一筆是 [站號, 隔壁站的站號, 路線代號] */
+function buildMrtEdges(mrtStationOfLine, junctions) {
+  const edges = []
+  for (const operator in mrtStationOfLine) {
+    for (const line of mrtStationOfLine[operator]) {
+      const sortedStations = [...line.Stations].sort((a, b) => a.Sequence - b.Sequence)
+
+      let previous = null
+      for (const station of sortedStations) {
+        const current = { id: station.StationID, parsed: parseStationID(station.StationID) }
+        if (previous && current.parsed) {
+          const connectedID = findPreviousStation(current, previous, junctions[line.LineID])
+          if (connectedID) edges.push([connectedID, current.id, line.LineID])
+        }
+        previous = current
+      }
+    }
+  }
+  return edges
+}
+
+/** 整理不同站號之間的轉乘，每一筆是 [站號, 站號, 轉乘幾分鐘, 是不是站內轉乘] */
+function buildMrtTransfers(transferRows) {
+  const transfers = []
+  const seenPairs = new Set()
+  for (const row of transferRows) {
+    if (row.FromStationID === row.ToStationID) continue
+
+    // A 轉 B 和 B 轉 A 是同一件事，排序後組成一樣的文字，就能找出重複的
+    const pair = [row.FromStationID, row.ToStationID].sort().join('-')
+    if (seenPairs.has(pair)) continue
+    seenPairs.add(pair)
+
+    const isInsideStation = row.IsOnSiteTransfer === 1
+    transfers.push([row.FromStationID, row.ToStationID, row.TransferTime, isInsideStation])
+  }
+  return transfers
+}
+
+/** 整理所有捷運資料 */
+function buildMrt(mrtLine, mrtStation, mrtStationOfLine, mrtLineTransfer) {
+  const transferRows = Object.values(mrtLineTransfer).flat() // flat() 把好幾個陣列合成一個
+  const junctions = findJunctions(transferRows)
+  return {
+    lines: buildMrtLines(mrtLine),
+    stations: buildMrtStations(mrtStation),
+    edges: buildMrtEdges(mrtStationOfLine, junctions),
+    transfers: buildMrtTransfers(transferRows),
+    junctions: junctions,
+  }
+}
+
+/** 找出每個捷運站旁邊的公車站牌：捷運站號 → 站牌編號陣列 */
+function buildBusLinks(mrtStations, busStops) {
+  const links = {}
+  for (const stationID in mrtStations) {
+    const station = mrtStations[stationID]
+    const mrtStopName = `捷運${station.name}站`
+
+    links[stationID] = []
+    for (const stopUID in busStops) {
+      const stop = busStops[stopUID]
+      const distance = meters(station.lat, station.lon, stop.lat, stop.lon)
+      const isNear = distance <= NEAR_MRT_METERS
+      const hasSameName = stop.name.includes(mrtStopName) && distance <= SAME_NAME_METERS
+      if (isNear || hasSameName) links[stationID].push(stopUID)
+    }
   }
   return links
 }
 
+// ---------- 執行 ----------
+
+/** 程式的起點：讀取原始資料，整理後寫入 db/index/ */
 async function main() {
   await fs.mkdir(INDEX_DIR, { recursive: true })
 
   const bus = buildBus(await readJson('busStopOfRoute.json'))
   await writeJson('busRoutes.json', bus.routes)
   await writeJson('busStops.json', bus.stops)
-  console.log(`✔ 公車：${bus.routes.length} 條子路線、${Object.keys(bus.stops).length} 個站牌`)
+  const stopCount = Object.keys(bus.stops).length
+  console.log(`✔ 公車：${bus.routes.length} 條子路線、${stopCount} 個站牌`)
 
   const mrt = buildMrt(
     await readJson('mrtLine.json'),
@@ -180,10 +241,12 @@ async function main() {
     await readJson('mrtStationOfLine.json'),
     await readJson('mrtLineTransfer.json'),
   )
-  mrt.busLinks = buildBusMrtLinks(mrt.stations, bus.stops)
+  mrt.busLinks = buildBusLinks(mrt.stations, bus.stops)
   await writeJson('mrt.json', mrt)
+  const stationCount = Object.keys(mrt.stations).length
+  const junctionIDs = Object.values(mrt.junctions).join(' ')
   console.log(
-    `✔ 捷運：${Object.keys(mrt.stations).length} 站、${mrt.edges.length} 段相鄰、${mrt.transfers.length} 組轉乘、分岔站 ${Object.values(mrt.junctions).join(' ')}`,
+    `✔ 捷運：${stationCount} 站、${mrt.edges.length} 段相鄰、${mrt.transfers.length} 組轉乘、分岔站 ${junctionIDs}`,
   )
 }
 
